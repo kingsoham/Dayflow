@@ -1,0 +1,244 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Search,
+  Zap,
+  ArrowRight,
+  Moon,
+  Sun,
+  X,
+  CheckSquare,
+  Rocket,
+  StickyNote,
+  BookOpen,
+  Folder,
+  Inbox,
+  Calendar,
+} from "lucide-react";
+import { useTheme } from "next-themes";
+import { useLocalDb } from "@/lib/storage/use-local-db";
+import { MAIN_NAV_ITEMS } from "./nav-items";
+
+export function CommandPalette({
+  open,
+  onClose,
+  onOpenCapture,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenCapture: () => void;
+}) {
+  const router = useRouter();
+  const db = useLocalDb();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [query, setQuery] = useState("");
+
+  const actions = useMemo(() => {
+    const quick = [
+      {
+        id: "capture",
+        label: "Quick Capture to Inbox",
+        group: "Actions",
+        icon: Zap,
+        run: () => {
+          onClose();
+          onOpenCapture();
+        },
+      },
+      {
+        id: "theme",
+        label: `Switch to ${resolvedTheme === "dark" ? "Light" : "Dark"} Mode`,
+        group: "Actions",
+        icon: resolvedTheme === "dark" ? Sun : Moon,
+        run: () => {
+          setTheme(resolvedTheme === "dark" ? "light" : "dark");
+          onClose();
+        },
+      },
+    ];
+
+    const pages = MAIN_NAV_ITEMS.map((item) => ({
+      id: item.href,
+      label: item.label,
+      group: "Navigation",
+      icon: item.icon,
+      run: () => {
+        router.push(item.href);
+        onClose();
+      },
+    }));
+
+    const all = [...quick, ...pages];
+    const q = query.trim().toLowerCase();
+    if (!q) return all;
+
+    const entityHits = [
+      ...db.tasks
+        .filter((t) => !t.deleted_at && t.title.toLowerCase().includes(q))
+        .slice(0, 4)
+        .map((t) => ({
+          id: `task-${t.id}`,
+          label: `Task: ${t.title}`,
+          group: "Tasks",
+          icon: CheckSquare,
+          run: () => {
+            router.push("/tasks");
+            onClose();
+          },
+        })),
+      ...db.projects
+        .filter((p) => !p.deleted_at && p.name.toLowerCase().includes(q))
+        .slice(0, 4)
+        .map((p) => ({
+          id: `proj-${p.id}`,
+          label: `Project: ${p.name}`,
+          group: "Projects",
+          icon: Rocket,
+          run: () => {
+            router.push(`/projects/${p.id}`);
+            onClose();
+          },
+        })),
+      ...db.notes
+        .filter(
+          (n) =>
+            !n.deleted_at &&
+            (n.title.toLowerCase().includes(q) ||
+              n.content.toLowerCase().includes(q))
+        )
+        .slice(0, 4)
+        .map((n) => ({
+          id: `note-${n.id}`,
+          label: `Note: ${n.title || "Untitled note"}`,
+          group: "Notes",
+          icon: StickyNote,
+          run: () => {
+            router.push(`/notes/${n.id}`);
+            onClose();
+          },
+        })),
+      ...db.study_topics
+        .filter((tp) => !tp.deleted_at && tp.title.toLowerCase().includes(q))
+        .slice(0, 3)
+        .map((tp) => ({
+          id: `topic-${tp.id}`,
+          label: `Topic: ${tp.title}`,
+          group: "Studies",
+          icon: BookOpen,
+          run: () => {
+            router.push("/studies");
+            onClose();
+          },
+        })),
+      ...db.folders
+        .filter((f) => !f.deleted_at && f.name.toLowerCase().includes(q))
+        .slice(0, 3)
+        .map((f) => ({
+          id: `folder-${f.id}`,
+          label: `Folder: ${f.name}`,
+          group: "Folders",
+          icon: Folder,
+          run: () => {
+            router.push("/workspace");
+            onClose();
+          },
+        })),
+      ...db.inbox
+        .filter((i) => !i.deleted_at && i.title.toLowerCase().includes(q))
+        .slice(0, 3)
+        .map((i) => ({
+          id: `inbox-${i.id}`,
+          label: `Inbox: ${i.title}`,
+          group: "Inbox",
+          icon: Inbox,
+          run: () => {
+            router.push("/inbox");
+            onClose();
+          },
+        })),
+      ...db.calendar_events
+        .filter((e) => !e.deleted_at && e.title.toLowerCase().includes(q))
+        .slice(0, 3)
+        .map((e) => ({
+          id: `ev-${e.id}`,
+          label: `Event: ${e.title}`,
+          group: "Calendar",
+          icon: Calendar,
+          run: () => {
+            router.push("/calendar");
+            onClose();
+          },
+        })),
+    ];
+
+    return [
+      ...entityHits,
+      ...all.filter((item) => item.label.toLowerCase().includes(q)),
+    ];
+  }, [query, resolvedTheme, router, onClose, onOpenCapture, setTheme, db]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] "
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Search and Command Palette"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow-popover)]">
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search pages or run an action..."
+            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
+            aria-label="Close search"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-80 overflow-y-auto p-2">
+          {actions.length === 0 ? (
+            <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+              No matching pages or actions. Full cross-entity search connects in Phase 3.
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {actions.map((action) => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={action.run}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-surface-muted cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 text-muted-foreground" />
+                      <span>{action.label}</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
