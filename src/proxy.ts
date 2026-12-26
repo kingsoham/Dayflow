@@ -12,6 +12,7 @@ const PUBLIC_PATHS = [
   "/robots.txt",
   "/sitemap.xml",
   "/llms.txt",
+  "/googled8d641ae32588c70.html",
   "/manifest.webmanifest",
   "/opengraph-image",
   "/twitter-image",
