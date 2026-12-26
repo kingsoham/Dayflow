@@ -1,0 +1,38 @@
+# DAYFLOW
+
+> DAYFLOW is a simple task manager, daily planner, project manager, study planner, habit tracker, calendar, and note-taking workspace for adults (18+). Operated by OMG India.
+
+Official URL: https://dayflow.cc.cd
+Tagline: Plan. Organize. Achieve.
+Price: Free (no paid checkout or advertisements)
+Eligibility: 18 years and older
+
+## Core Features
+- Task Manager (List view & drag-and-drop Kanban Board, priorities, due dates, subtasks, linked projects)
+- Quick Capture Inbox (instant capture with conversion into tasks, notes, projects, or study topics)
+- Project Management (overview, features, tasks, bugs & issues, future improvements, notes, activity, milestones)
+- Study Planner (subjects, chapters, topics, revision queue, exam dates, focus timer)
+- Calendar & Deadlines (Month, Week, Day, Agenda views, optional public holiday feeds)
+- Personal Notes (autosaving notebook, checklists, pinning, folders)
+- Nested Folders (unlimited hierarchy with cycle protection)
+- Goals & Habit Tracker (daily/weekly goals, radial progress rings, streaks, 52-week consistency heatmap)
+- Productivity Analytics (live 7d, 30d, and 90d metrics calculated strictly from user records)
+
+## Data & Privacy
+- Authentication via Better Auth with salted password hashing and HTTP-only session cookies.
+- Cloud storage powered by Neon PostgreSQL with strict per-user isolation and a 500 MB per-account cap.
+- Zero advertisements, zero third-party tracking pixels, zero data selling.
+
+## Public Pages
+- [About](https://dayflow.cc.cd/about)
+- [Contact & Grievance Officer](https://dayflow.cc.cd/contact)
+- [Privacy Policy](https://dayflow.cc.cd/privacy)
+- [Terms & Conditions](https://dayflow.cc.cd/terms)
+- [Sign In](https://dayflow.cc.cd/login)
+- [Sign Up](https://dayflow.cc.cd/signup)
+
+## Operator
+OMG India
+Bank Colony, Ahmedpur, Dist. Latur, 413515, India
+Support: soham@omgindia.com
+Grievance Officer: Soham Khandade (sadashivkhandade1011@gmail.com)
