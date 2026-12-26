@@ -8,7 +8,10 @@ const globalForAuth = globalThis as unknown as {
 };
 
 function getTrustedOrigins(): string[] {
-  const origins = new Set<string>();
+  const origins = new Set<string>([
+    "https://dayflow.cc.cd",
+    "https://www.dayflow.cc.cd",
+  ]);
   const primary = process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
   if (primary) origins.add(primary.replace(/\/+$/, ""));
   if (process.env.NODE_ENV !== "production") {
@@ -23,7 +26,7 @@ function createAuth() {
   const baseURL =
     process.env.BETTER_AUTH_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000";
+    (isProd ? "https://dayflow.cc.cd" : "http://localhost:3000");
 
   return betterAuth({
     database: drizzleAdapter(getDb(), {

@@ -1,6 +1,6 @@
 # DAYFLOW
 
-**Plan. Organize. Achieve.**
+**Plan. Organize. Achieve.** · Live domain: [https://dayflow.cc.cd](https://dayflow.cc.cd)
 
 DAYFLOW is a personal productivity workspace for managing tasks, projects, studies, notes, calendar events, goals, and habits in one interface. Built for adults (**18+**) with neutral light and true charcoal dark themes, local-first responsiveness, and optional cloud sync via **Neon PostgreSQL** and **Better Auth**.
 
@@ -126,8 +126,8 @@ src/
 See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment guidance. When deploying on **Vercel**:
 
 1. Import the GitHub repository in Vercel.
-2. Add `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `NEXT_PUBLIC_APP_URL` in **Project Settings → Environment Variables**.
-3. Attach your custom domain (HTTPS enabled automatically) and redeploy after updating the two URL variables.
+2. Add `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=https://dayflow.cc.cd`, and `NEXT_PUBLIC_APP_URL=https://dayflow.cc.cd` in **Project Settings → Environment Variables**.
+3. Attach `dayflow.cc.cd` in **Settings → Domains** (HTTPS enabled automatically) and redeploy.
 
 ---
 

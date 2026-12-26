@@ -2,13 +2,27 @@ import type { Metadata } from "next";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://dayflow.cc.cd";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: {
     default: "DAYFLOW — Plan. Organize. Achieve.",
     template: "%s · DAYFLOW",
   },
   description:
     "Manage tasks, projects, studies, notes, deadlines, goals, and habits in one calm personal workspace.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: APP_URL,
+    siteName: "DAYFLOW",
+    title: "DAYFLOW — Plan. Organize. Achieve.",
+    description:
+      "Manage tasks, projects, studies, notes, deadlines, goals, and habits in one calm personal workspace.",
+  },
 };
 
 export default function RootLayout({
