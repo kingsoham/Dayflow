@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
+import type { BatchItem } from "drizzle-orm/batch";
 import { eq } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db";
 import {
@@ -51,35 +52,56 @@ export async function GET() {
   const { userId } = authResult;
   const db = getDb();
 
-  const [
-    folderRows,
-    taskRows,
-    inboxRows,
-    noteRows,
-    projectRows,
-    subjectRows,
-    chapterRows,
-    topicRows,
-    sessionRows,
-    eventRows,
-    goalRows,
-    habitRows,
-    logRows,
-  ] = await Promise.all([
-    db.select().from(folders).where(eq(folders.userId, userId)),
-    db.select().from(tasks).where(eq(tasks.userId, userId)),
-    db.select().from(inboxItems).where(eq(inboxItems.userId, userId)),
-    db.select().from(notes).where(eq(notes.userId, userId)),
-    db.select().from(projects).where(eq(projects.userId, userId)),
-    db.select().from(subjects).where(eq(subjects.userId, userId)),
-    db.select().from(chapters).where(eq(chapters.userId, userId)),
-    db.select().from(studyTopics).where(eq(studyTopics.userId, userId)),
-    db.select().from(studySessions).where(eq(studySessions.userId, userId)),
-    db.select().from(calendarEvents).where(eq(calendarEvents.userId, userId)),
-    db.select().from(goals).where(eq(goals.userId, userId)),
-    db.select().from(habits).where(eq(habits.userId, userId)),
-    db.select().from(habitLogs).where(eq(habitLogs.userId, userId)),
-  ]);
+  let folderRows;
+  let taskRows;
+  let inboxRows;
+  let noteRows;
+  let projectRows;
+  let subjectRows;
+  let chapterRows;
+  let topicRows;
+  let sessionRows;
+  let eventRows;
+  let goalRows;
+  let habitRows;
+  let logRows;
+
+  try {
+    [
+      folderRows,
+      taskRows,
+      inboxRows,
+      noteRows,
+      projectRows,
+      subjectRows,
+      chapterRows,
+      topicRows,
+      sessionRows,
+      eventRows,
+      goalRows,
+      habitRows,
+      logRows,
+    ] = await Promise.all([
+      db.select().from(folders).where(eq(folders.userId, userId)),
+      db.select().from(tasks).where(eq(tasks.userId, userId)),
+      db.select().from(inboxItems).where(eq(inboxItems.userId, userId)),
+      db.select().from(notes).where(eq(notes.userId, userId)),
+      db.select().from(projects).where(eq(projects.userId, userId)),
+      db.select().from(subjects).where(eq(subjects.userId, userId)),
+      db.select().from(chapters).where(eq(chapters.userId, userId)),
+      db.select().from(studyTopics).where(eq(studyTopics.userId, userId)),
+      db.select().from(studySessions).where(eq(studySessions.userId, userId)),
+      db.select().from(calendarEvents).where(eq(calendarEvents.userId, userId)),
+      db.select().from(goals).where(eq(goals.userId, userId)),
+      db.select().from(habits).where(eq(habits.userId, userId)),
+      db.select().from(habitLogs).where(eq(habitLogs.userId, userId)),
+    ]);
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to load workspace." },
+      { status: 500 }
+    );
+  }
 
   const payload: LocalDatabase = {
     folders: folderRows.map((r) => ({
@@ -258,7 +280,10 @@ export async function GET() {
     })),
   };
 
-  return NextResponse.json({ workspace: payload });
+  return NextResponse.json(
+    { workspace: payload },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function PUT(request: Request) {
@@ -319,8 +344,8 @@ export async function PUT(request: Request) {
 
   const db = getDb();
 
-  // Replace only this authenticated user's rows safely
-  await Promise.all([
+  // Replace only this authenticated user's rows inside a single atomic DB batch.
+  const queries: BatchItem<"pg">[] = [
     db.delete(folders).where(eq(folders.userId, userId)),
     db.delete(tasks).where(eq(tasks.userId, userId)),
     db.delete(inboxItems).where(eq(inboxItems.userId, userId)),
@@ -334,12 +359,10 @@ export async function PUT(request: Request) {
     db.delete(goals).where(eq(goals.userId, userId)),
     db.delete(habits).where(eq(habits.userId, userId)),
     db.delete(habitLogs).where(eq(habitLogs.userId, userId)),
-  ]);
-
-  const inserts: Array<Promise<unknown>> = [];
+  ];
 
   if (Array.isArray(body.folders) && body.folders.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(folders).values(
         body.folders.map((r) => ({
           id: r.id,
@@ -357,7 +380,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.projects) && body.projects.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(projects).values(
         body.projects.map((r) => ({
           id: r.id,
@@ -389,7 +412,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.tasks) && body.tasks.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(tasks).values(
         body.tasks.map((r) => ({
           id: r.id,
@@ -414,7 +437,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.inbox) && body.inbox.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(inboxItems).values(
         body.inbox.map((r) => ({
           id: r.id,
@@ -435,7 +458,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.notes) && body.notes.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(notes).values(
         body.notes.map((r) => ({
           id: r.id,
@@ -458,7 +481,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.subjects) && body.subjects.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(subjects).values(
         body.subjects.map((r) => ({
           id: r.id,
@@ -476,7 +499,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.chapters) && body.chapters.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(chapters).values(
         body.chapters.map((r) => ({
           id: r.id,
@@ -492,7 +515,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.study_topics) && body.study_topics.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(studyTopics).values(
         body.study_topics.map((r) => ({
           id: r.id,
@@ -517,7 +540,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.study_sessions) && body.study_sessions.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(studySessions).values(
         body.study_sessions.map((r) => ({
           id: r.id,
@@ -531,7 +554,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.calendar_events) && body.calendar_events.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(calendarEvents).values(
         body.calendar_events.map((r) => ({
           id: r.id,
@@ -554,7 +577,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.goals) && body.goals.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(goals).values(
         body.goals.map((r) => ({
           id: r.id,
@@ -574,7 +597,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.habits) && body.habits.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(habits).values(
         body.habits.map((r) => ({
           id: r.id,
@@ -591,7 +614,7 @@ export async function PUT(request: Request) {
     );
   }
   if (Array.isArray(body.habit_logs) && body.habit_logs.length > 0) {
-    inserts.push(
+    queries.push(
       db.insert(habitLogs).values(
         body.habit_logs.map((r) => ({
           id: r.id,
@@ -604,7 +627,14 @@ export async function PUT(request: Request) {
     );
   }
 
-  await Promise.all(inserts);
+  try {
+    await db.batch(queries as [BatchItem<"pg">, ...BatchItem<"pg">[]]);
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to save workspace." },
+      { status: 500 }
+    );
+  }
 
   return NextResponse.json({ ok: true, syncedAt: new Date().toISOString() });
 }

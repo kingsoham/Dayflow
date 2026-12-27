@@ -44,55 +44,58 @@ export async function GET() {
   const p = profileRows[0];
   const s = settingsRows[0];
 
-  return NextResponse.json({
-    profile: p
-      ? {
-          displayName: p.displayName,
-          username: p.username,
-          email: p.email || user.email,
-          role: p.role,
-          bio: p.bio,
-          location: p.location,
-          website: p.website,
-          github: p.github,
-          linkedin: p.linkedin,
-          avatarDataUrl: p.avatarDataUrl,
-          timezone: p.timezone,
-          dailyTaskGoal: p.dailyTaskGoal,
-          defaultLanding: p.defaultLanding,
-          joinedAt: p.joinedAt,
-          updatedAt: p.updatedAt,
-        }
-      : {
-          displayName: user.name || "Personal User",
-          username: "",
-          email: user.email || "",
-          role: "Developer",
-          bio: "",
-          location: "",
-          website: "",
-          github: "",
-          linkedin: "",
-          avatarDataUrl: user.image ?? null,
-          timezone: "UTC",
-          dailyTaskGoal: 4,
-          defaultLanding: "/dashboard",
-          joinedAt: new Date(user.createdAt).toISOString(),
-          updatedAt: new Date(user.updatedAt).toISOString(),
-        },
-    settings: s
-      ? {
-          weekStartsOn: s.weekStartsOn,
-          timeFormat: s.timeFormat,
-          defaultTaskPriority: s.defaultTaskPriority,
-          defaultTaskView: s.defaultTaskView,
-          dueReminderWindow: s.dueReminderWindow,
-          showOverdueDot: s.showOverdueDot,
-          completionToasts: s.completionToasts,
-          updatedAt: s.updatedAt,
-        }
-      : null,
-  });
+  return NextResponse.json(
+    {
+      profile: p
+        ? {
+            displayName: p.displayName,
+            username: p.username,
+            email: p.email || user.email,
+            role: p.role,
+            bio: p.bio,
+            location: p.location,
+            website: p.website,
+            github: p.github,
+            linkedin: p.linkedin,
+            avatarDataUrl: p.avatarDataUrl,
+            timezone: p.timezone,
+            dailyTaskGoal: p.dailyTaskGoal,
+            defaultLanding: p.defaultLanding,
+            joinedAt: p.joinedAt,
+            updatedAt: p.updatedAt,
+          }
+        : {
+            displayName: user.name || "Personal User",
+            username: "",
+            email: user.email || "",
+            role: "Developer",
+            bio: "",
+            location: "",
+            website: "",
+            github: "",
+            linkedin: "",
+            avatarDataUrl: user.image ?? null,
+            timezone: "UTC",
+            dailyTaskGoal: 4,
+            defaultLanding: "/dashboard",
+            joinedAt: new Date(user.createdAt).toISOString(),
+            updatedAt: new Date(user.updatedAt).toISOString(),
+          },
+      settings: s
+        ? {
+            weekStartsOn: s.weekStartsOn,
+            timeFormat: s.timeFormat,
+            defaultTaskPriority: s.defaultTaskPriority,
+            defaultTaskView: s.defaultTaskView,
+            dueReminderWindow: s.dueReminderWindow,
+            showOverdueDot: s.showOverdueDot,
+            completionToasts: s.completionToasts,
+            updatedAt: s.updatedAt,
+          }
+        : null,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function PUT(request: Request) {
