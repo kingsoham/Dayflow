@@ -150,6 +150,32 @@ describe("local-store CRUD & concurrency", () => {
     expect(t1.completed_at).not.toBeNull();
   });
 
+  it("includes milestones and completed status in auto project progress", () => {
+    const project = createProject({
+      name: "Milestone Test",
+      status: "in_progress",
+    });
+    const db = readDb();
+    const target = db.projects.find((p) => p.id === project.id)!;
+    target.milestones = [
+      { id: "m1", title: "Spec", due_date: null, is_completed: true },
+      { id: "m2", title: "Launch", due_date: null, is_completed: false },
+    ];
+    writeDb(db);
+
+    expect(calculateProjectProgress(target, [])).toBe(50);
+
+    target.milestones[1].is_completed = true;
+    expect(calculateProjectProgress(target, [])).toBe(100);
+
+    // Empty project marked completed shows 100%; other statuses show 0%
+    const emptyProj = createProject({ name: "Done Empty", status: "completed" });
+    expect(calculateProjectProgress(emptyProj, [])).toBe(100);
+
+    const planningEmpty = createProject({ name: "Fresh", status: "planning" });
+    expect(calculateProjectProgress(planningEmpty, [])).toBe(0);
+  });
+
   it("detects optimistic concurrency version conflicts on notes", () => {
     const note = createNote({ title: "Draft", content: "v1" });
     const first = updateNote(note.id, { content: "v2" }, note.version);

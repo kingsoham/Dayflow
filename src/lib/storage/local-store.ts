@@ -478,26 +478,66 @@ export function softDeleteNote(id: string): void {
 // -----------------------------------------------------------------------------
 // Projects CRUD & Auto-Progress Calculation
 // -----------------------------------------------------------------------------
+export interface ProjectProgressBreakdown {
+  pct: number;
+  done: number;
+  total: number;
+  mode: "auto" | "manual";
+}
+
+export function getProjectProgressBreakdown(
+  project: ProjectRecord,
+  tasks: TaskRecord[]
+): ProjectProgressBreakdown {
+  const linkedTasks = tasks.filter(
+    (t) => !t.deleted_at && t.project_id === project.id
+  );
+  const features = project.features ?? [];
+  const completedFeatures = features.filter(
+    (f) => f.bucket === "completed"
+  ).length;
+  const remainingFeatures = features.filter(
+    (f) => f.bucket === "remaining"
+  ).length;
+  const milestones = project.milestones ?? [];
+  const completedMilestones = milestones.filter((m) => m.is_completed).length;
+  const doneTasks = linkedTasks.filter((t) => t.status === "completed").length;
+
+  const done = completedFeatures + completedMilestones + doneTasks;
+  const total =
+    completedFeatures + remainingFeatures + milestones.length + linkedTasks.length;
+
+  if (project.progress_mode === "manual") {
+    return {
+      pct: Math.max(0, Math.min(100, project.manual_progress)),
+      done,
+      total,
+      mode: "manual",
+    };
+  }
+
+  if (total === 0) {
+    return {
+      pct: project.status === "completed" ? 100 : 0,
+      done: 0,
+      total: 0,
+      mode: "auto",
+    };
+  }
+
+  return {
+    pct: Math.round((done / total) * 100),
+    done,
+    total,
+    mode: "auto",
+  };
+}
+
 export function calculateProjectProgress(
   project: ProjectRecord,
   tasks: TaskRecord[]
 ): number {
-  if (project.progress_mode === "manual") {
-    return Math.max(0, Math.min(100, project.manual_progress));
-  }
-  const linkedTasks = tasks.filter(
-    (t) => !t.deleted_at && t.project_id === project.id
-  );
-  const completedFeatures = project.features.filter(
-    (f) => f.bucket === "completed"
-  ).length;
-  const remainingFeatures = project.features.filter(
-    (f) => f.bucket === "remaining"
-  ).length;
-  const doneTasks = linkedTasks.filter((t) => t.status === "completed").length;
-  const totalItems = completedFeatures + remainingFeatures + linkedTasks.length;
-  if (totalItems === 0) return 0;
-  return Math.round(((completedFeatures + doneTasks) / totalItems) * 100);
+  return getProjectProgressBreakdown(project, tasks).pct;
 }
 
 export function createProject(input: {

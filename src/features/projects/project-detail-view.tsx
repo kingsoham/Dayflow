@@ -11,9 +11,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import {
-  calculateProjectProgress,
   createId,
   createTask,
+  getProjectProgressBreakdown,
   softDeleteTask,
   updateProject,
   updateTask,
@@ -82,7 +82,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     );
   }
 
-  const pct = calculateProjectProgress(project, db.tasks);
+  const progress = getProjectProgressBreakdown(project, db.tasks);
+  const pct = progress.pct;
   const projectTasks = db.tasks.filter(
     (t) => !t.deleted_at && t.project_id === project.id
   );
@@ -223,6 +224,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 Due {formatShortDate(project.deadline)}
               </span>
             )}
+            {project.progress_mode === "auto" && progress.total > 0 && (
+              <span className="tabular-nums text-muted-foreground">
+                {progress.done}/{progress.total}
+              </span>
+            )}
             <span className="font-semibold tabular-nums text-foreground">
               {pct}%
             </span>
@@ -234,6 +240,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     project.progress_mode === "auto" ? "manual" : "auto",
                   manual_progress: pct,
                 })
+              }
+              title={
+                project.progress_mode === "auto"
+                  ? "Counts completed features, milestones, and linked tasks. Click to override manually."
+                  : "Manual override active. Click to switch back to auto calculation."
               }
               className="rounded-[5px] border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
             >
@@ -369,13 +380,17 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       <button
                         type="button"
                         onClick={() =>
-                          updateProject(project.id, {
-                            milestones: project.milestones.map((x) =>
-                              x.id === m.id
-                                ? { ...x, is_completed: !x.is_completed }
-                                : x
-                            ),
-                          })
+                          updateProject(
+                            project.id,
+                            {
+                              milestones: project.milestones.map((x) =>
+                                x.id === m.id
+                                  ? { ...x, is_completed: !x.is_completed }
+                                  : x
+                              ),
+                            },
+                            `${m.is_completed ? "Reopened" : "Completed"} milestone: ${m.title}`
+                          )
                         }
                         className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer"
                       >
