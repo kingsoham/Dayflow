@@ -225,6 +225,7 @@ export function DashboardView() {
         name: p.name,
         status: p.status,
         progress: calculateProjectProgress(p, localDb.tasks),
+        start_date: p.start_date,
         deadline: p.deadline,
       })),
       upcoming: upcomingItems,
@@ -634,6 +635,8 @@ export function DashboardView() {
                           </p>
                           <p className="mt-0.5 text-[11px] capitalize text-muted-foreground">
                             {project.status.replaceAll("_", " ")}
+                            {project.start_date &&
+                              ` · Started ${formatShortDate(project.start_date)}`}
                             {project.deadline &&
                               ` · Due ${formatShortDate(project.deadline)}`}
                           </p>

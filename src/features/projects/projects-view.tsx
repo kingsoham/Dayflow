@@ -43,6 +43,7 @@ export function ProjectsView() {
   const [description, setDescription] = useState("");
   const [goals, setGoals] = useState("");
   const [techInput, setTechInput] = useState("");
+  const [startDate, setStartDate] = useState("");
   const [deadline, setDeadline] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("planning");
   const [githubUrl, setGithubUrl] = useState("");
@@ -82,6 +83,7 @@ export function ProjectsView() {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
+      start_date: startDate || null,
       deadline: deadline || null,
       status,
       github_url: githubUrl,
@@ -91,6 +93,7 @@ export function ProjectsView() {
     setDescription("");
     setGoals("");
     setTechInput("");
+    setStartDate("");
     setDeadline("");
     setGithubUrl("");
     toast.success("Project created");
@@ -210,11 +213,17 @@ export function ProjectsView() {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between border-t border-border pt-2.5 text-[11px] text-muted-foreground">
-                  <div className="flex items-center gap-3">
-                    {project.deadline && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {project.start_date && (
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3 w-3" />
-                        {formatShortDate(project.deadline)}
+                        Started {formatShortDate(project.start_date)}
+                      </span>
+                    )}
+                    {!project.start_date && project.deadline && (
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3 w-3" />
+                        Due {formatShortDate(project.deadline)}
                       </span>
                     )}
                     {openIssues > 0 && (
@@ -292,25 +301,49 @@ export function ProjectsView() {
             <Input
               value={techInput}
               onChange={(e) => setTechInput(e.target.value)}
-              placeholder="Technologies (comma-separated, e.g., Next.js, Supabase, Tailwind)"
+              placeholder="Technologies (comma-separated, e.g., Next.js, Neon, Tailwind)"
             />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-                className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground"
-              >
-                {PROJECT_STATUSES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              <Input
-                type="date"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-              />
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-muted-foreground">
+                  Status
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+                  className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground"
+                >
+                  {PROJECT_STATUSES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Start date
+                  </label>
+                  <Input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    aria-label="Start date"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Deadline (optional)
+                  </label>
+                  <Input
+                    type="date"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    aria-label="Deadline"
+                  />
+                </div>
+              </div>
             </div>
             <Input
               value={githubUrl}

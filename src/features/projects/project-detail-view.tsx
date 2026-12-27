@@ -219,6 +219,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-3 text-xs">
+            {project.start_date && (
+              <span className="text-muted-foreground">
+                Started {formatShortDate(project.start_date)}
+              </span>
+            )}
             {project.deadline && (
               <span className="text-muted-foreground">
                 Due {formatShortDate(project.deadline)}
@@ -460,6 +465,54 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   </dd>
                 </div>
               </dl>
+
+              <div className="border-t border-border pt-3 space-y-2.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Timeline
+                </p>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-muted-foreground">
+                      Start date
+                    </label>
+                    <Input
+                      type="date"
+                      value={project.start_date ?? ""}
+                      onChange={(e) =>
+                        updateProject(
+                          project.id,
+                          { start_date: e.target.value || null },
+                          e.target.value
+                            ? `Updated start date to ${formatShortDate(e.target.value)}`
+                            : "Cleared start date"
+                        )
+                      }
+                      className="h-8 text-xs"
+                      aria-label="Project start date"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-muted-foreground">
+                      Deadline (optional)
+                    </label>
+                    <Input
+                      type="date"
+                      value={project.deadline ?? ""}
+                      onChange={(e) =>
+                        updateProject(
+                          project.id,
+                          { deadline: e.target.value || null },
+                          e.target.value
+                            ? `Updated deadline to ${formatShortDate(e.target.value)}`
+                            : "Cleared deadline"
+                        )
+                      }
+                      className="h-8 text-xs"
+                      aria-label="Project deadline"
+                    />
+                  </div>
+                </div>
+              </div>
 
               {project.tech_stack.length > 0 && (
                 <div className="border-t border-border pt-3">

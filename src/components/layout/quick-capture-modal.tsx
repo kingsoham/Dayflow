@@ -109,7 +109,7 @@ export function QuickCaptureModal({
         const proj = createProject({
           name: trimmed,
           description: details.trim(),
-          deadline: date || null,
+          start_date: date || null,
         });
         toast.success("Project created", {
           action: {
@@ -259,13 +259,28 @@ export function QuickCaptureModal({
 
           {(kind === "task" || kind === "project" || kind === "event" || kind === "study") && (
             <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="h-8 w-36 text-xs"
-                aria-label="Date"
-              />
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground">
+                  {kind === "project"
+                    ? "Start date"
+                    : kind === "task"
+                      ? "Due date"
+                      : "Date"}
+                </label>
+                <Input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="h-8 w-36 text-xs"
+                  aria-label={
+                    kind === "project"
+                      ? "Start date"
+                      : kind === "task"
+                        ? "Due date"
+                        : "Date"
+                  }
+                />
+              </div>
               {kind === "event" && (
                 <>
                   <Input
