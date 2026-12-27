@@ -478,11 +478,54 @@ export function softDeleteNote(id: string): void {
 // -----------------------------------------------------------------------------
 // Projects CRUD & Auto-Progress Calculation
 // -----------------------------------------------------------------------------
+export const PROJECT_STATUS_PROGRESS: Record<ProjectStatus, number> = {
+  not_started: 0,
+  planning: 10,
+  on_hold: 25,
+  pending: 30,
+  in_progress: 50,
+  testing: 75,
+  ready_to_deploy: 90,
+  deployed: 95,
+  completed: 100,
+};
+
+export function getTaskCompletionCredit(task: TaskRecord): number {
+  if (task.status === "completed") return 1;
+  const subtasks = task.subtasks ?? [];
+  if (subtasks.length > 0) {
+    const doneSub = subtasks.filter((s) => s.is_completed).length;
+    const subRatio = doneSub / subtasks.length;
+    if (task.status === "in_progress") return Math.max(0.25, subRatio);
+    if (task.status === "pending") return Math.max(0.15, subRatio);
+    return subRatio;
+  }
+  if (task.status === "in_progress") return 0.5;
+  if (task.status === "pending") return 0.25;
+  return 0;
+}
+
+export function getStudyTopicCredit(topic: StudyTopicRecord): number {
+  if (topic.status === "completed") return 1;
+  const practice = Math.max(0, Math.min(100, topic.practice_progress ?? 0)) / 100;
+  if (topic.status === "revision_pending") return Math.max(0.8, practice);
+  if (topic.status === "practicing") return Math.max(0.5, practice);
+  if (topic.status === "learning") return Math.max(0.25, practice);
+  return practice;
+}
+
+export function calculateStudyProgress(topics: StudyTopicRecord[]): number {
+  if (topics.length === 0) return 0;
+  const credit = topics.reduce((sum, t) => sum + getStudyTopicCredit(t), 0);
+  return Math.round((credit / topics.length) * 100);
+}
+
 export interface ProjectProgressBreakdown {
   pct: number;
   done: number;
   total: number;
   mode: "auto" | "manual";
+  source: "items" | "status" | "manual";
 }
 
 export function getProjectProgressBreakdown(
@@ -502,8 +545,13 @@ export function getProjectProgressBreakdown(
   const milestones = project.milestones ?? [];
   const completedMilestones = milestones.filter((m) => m.is_completed).length;
   const doneTasks = linkedTasks.filter((t) => t.status === "completed").length;
+  const taskCredit = linkedTasks.reduce(
+    (sum, t) => sum + getTaskCompletionCredit(t),
+    0
+  );
 
   const done = completedFeatures + completedMilestones + doneTasks;
+  const weightedDone = completedFeatures + completedMilestones + taskCredit;
   const total =
     completedFeatures + remainingFeatures + milestones.length + linkedTasks.length;
 
@@ -513,23 +561,26 @@ export function getProjectProgressBreakdown(
       done,
       total,
       mode: "manual",
+      source: "manual",
     };
   }
 
   if (total === 0) {
     return {
-      pct: project.status === "completed" ? 100 : 0,
+      pct: PROJECT_STATUS_PROGRESS[project.status] ?? 0,
       done: 0,
       total: 0,
       mode: "auto",
+      source: "status",
     };
   }
 
   return {
-    pct: Math.round((done / total) * 100),
+    pct: Math.round((weightedDone / total) * 100),
     done,
     total,
     mode: "auto",
+    source: "items",
   };
 }
 

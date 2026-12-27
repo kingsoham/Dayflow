@@ -21,6 +21,7 @@ import {
 import {
   calculateHabitStreak,
   calculateProjectProgress,
+  calculateStudyProgress,
 } from "@/lib/storage/local-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import { cn, toLocalIsoDate } from "@/lib/utils";
@@ -183,7 +184,7 @@ export function AnalyticsView() {
       );
       const topics = activeTopics.filter((t) => chIds.has(t.chapter_id));
       const done = topics.filter((t) => t.status === "completed").length;
-      const pct = topics.length > 0 ? Math.round((done / topics.length) * 100) : 0;
+      const pct = calculateStudyProgress(topics);
       return { id: s.id, name: s.name, done, total: topics.length, pct };
     });
   }, [activeSubjects, db.chapters, activeTopics]);
@@ -205,8 +206,7 @@ export function AnalyticsView() {
 
   const studyDoneRate = useMemo(() => {
     if (activeTopics.length === 0) return null;
-    const done = activeTopics.filter((t) => t.status === "completed").length;
-    return Math.round((done / activeTopics.length) * 100);
+    return calculateStudyProgress(activeTopics);
   }, [activeTopics]);
 
   const xAxisInterval = range === 7 ? 0 : range === 30 ? 4 : 14;

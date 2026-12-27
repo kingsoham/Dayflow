@@ -243,7 +243,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               }
               title={
                 project.progress_mode === "auto"
-                  ? "Counts completed features, milestones, and linked tasks. Click to override manually."
+                  ? progress.source === "status"
+                    ? "Based on current project status. Add features, milestones, or linked tasks for item-level tracking."
+                    : "Counts features, milestones, and linked tasks (including in-progress steps and subtasks). Click to override manually."
                   : "Manual override active. Click to switch back to auto calculation."
               }
               className="rounded-[5px] border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   calculateHabitStreak,
   calculateProjectProgress,
+  calculateStudyProgress,
   convertInboxItem,
   createFolder,
   createInboxItem,
@@ -20,6 +21,7 @@ import {
   writeDb,
 } from "@/lib/storage/local-store";
 import type { FolderRecord, HabitLogRecord } from "@/lib/storage/types";
+import type { ProjectStatus } from "@/types/dayflow";
 
 function installMockWindow() {
   const store = new Map<string, string>();
@@ -168,12 +170,92 @@ describe("local-store CRUD & concurrency", () => {
     target.milestones[1].is_completed = true;
     expect(calculateProjectProgress(target, [])).toBe(100);
 
-    // Empty project marked completed shows 100%; other statuses show 0%
-    const emptyProj = createProject({ name: "Done Empty", status: "completed" });
-    expect(calculateProjectProgress(emptyProj, [])).toBe(100);
+    // Empty project progress tracks every lifecycle stage
+    const expectedByStatus: Array<[ProjectStatus, number]> = [
+      ["not_started", 0],
+      ["planning", 10],
+      ["on_hold", 25],
+      ["pending", 30],
+      ["in_progress", 50],
+      ["testing", 75],
+      ["ready_to_deploy", 90],
+      ["deployed", 95],
+      ["completed", 100],
+    ];
+    for (const [status, expected] of expectedByStatus) {
+      const p = createProject({ name: `Stage ${status}`, status });
+      expect(calculateProjectProgress(p, []), status).toBe(expected);
+    }
+  });
 
-    const planningEmpty = createProject({ name: "Fresh", status: "planning" });
-    expect(calculateProjectProgress(planningEmpty, [])).toBe(0);
+  it("credits in-progress tasks, subtasks, and study stages before completion", () => {
+    const project = createProject({ name: "Partial", status: "in_progress" });
+    const tInProgress = createTask({
+      title: "API",
+      project_id: project.id,
+      status: "in_progress",
+    });
+    const tPending = createTask({
+      title: "Docs",
+      project_id: project.id,
+      status: "pending",
+    });
+    // (0.5 + 0.25) / 2 = 0.375 -> 38%
+    expect(calculateProjectProgress(project, [tInProgress, tPending])).toBe(38);
+
+    // Subtask progress overrides raw status when subtasks exist
+    const tWithSubs = {
+      ...tInProgress,
+      subtasks: [
+        { id: "s1", title: "Step 1", is_completed: true },
+        { id: "s2", title: "Step 2", is_completed: true },
+        { id: "s3", title: "Step 3", is_completed: false },
+        { id: "s4", title: "Step 4", is_completed: false },
+      ],
+    };
+    expect(calculateProjectProgress(project, [tWithSubs])).toBe(50);
+
+    // Study topic stages give intermediate credit
+    expect(
+      calculateStudyProgress([
+        {
+          id: "st1",
+          chapter_id: "c1",
+          parent_topic_id: null,
+          title: "Trees",
+          description: "",
+          notes: "",
+          important_questions: [],
+          reference_links: [],
+          status: "learning",
+          priority: "medium",
+          revision_date: null,
+          practice_progress: 0,
+          remarks: "",
+          deleted_at: null,
+          created_at: "",
+          updated_at: "",
+        },
+        {
+          id: "st2",
+          chapter_id: "c1",
+          parent_topic_id: null,
+          title: "Graphs",
+          description: "",
+          notes: "",
+          important_questions: [],
+          reference_links: [],
+          status: "revision_pending",
+          priority: "medium",
+          revision_date: null,
+          practice_progress: 0,
+          remarks: "",
+          deleted_at: null,
+          created_at: "",
+          updated_at: "",
+        },
+      ])
+    ).toBe(53); // (0.25 + 0.8) / 2 = 0.525 -> 53%
   });
 
   it("detects optimistic concurrency version conflicts on notes", () => {

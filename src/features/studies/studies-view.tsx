@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  calculateStudyProgress,
   createChapter,
   createStudyTopic,
   createSubject,
@@ -119,10 +120,7 @@ export function StudiesView() {
     [activeTopics]
   );
 
-  const overallTopicPct =
-    activeTopics.length > 0
-      ? Math.round((completedTopicsCount / activeTopics.length) * 100)
-      : 0;
+  const overallTopicPct = calculateStudyProgress(activeTopics);
 
   function formatTimer(sec: number) {
     const m = Math.floor(sec / 60);
@@ -152,7 +150,7 @@ export function StudiesView() {
     if (topics.length === 0) return { pct: 0, done: 0, total: 0 };
     const done = topics.filter((t) => t.status === "completed").length;
     return {
-      pct: Math.round((done / topics.length) * 100),
+      pct: calculateStudyProgress(topics),
       done,
       total: topics.length,
     };
