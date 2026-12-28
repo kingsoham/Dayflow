@@ -189,7 +189,7 @@ describe("local-store CRUD & concurrency", () => {
   });
 
   it("credits in-progress tasks, subtasks, and study stages before completion", () => {
-    const project = createProject({ name: "Partial", status: "in_progress" });
+    const project = createProject({ name: "Partial", status: "not_started" });
     const tInProgress = createTask({
       title: "API",
       project_id: project.id,
@@ -202,6 +202,25 @@ describe("local-store CRUD & concurrency", () => {
     });
     // (0.5 + 0.25) / 2 = 0.375 -> 38%
     expect(calculateProjectProgress(project, [tInProgress, tPending])).toBe(38);
+
+    // Ready to deploy project with an unstarted follow-up task still reflects stage progress (90%)
+    const readyProject = createProject({
+      name: "Ready App",
+      status: "ready_to_deploy",
+    });
+    const tFollowUp = createTask({
+      title: "Final check",
+      project_id: readyProject.id,
+      status: "not_started",
+    });
+    expect(calculateProjectProgress(readyProject, [tFollowUp])).toBe(90);
+
+    // Completing the only task on a ready-to-deploy project reaches 100%
+    expect(
+      calculateProjectProgress(readyProject, [
+        { ...tFollowUp, status: "completed" },
+      ])
+    ).toBe(100);
 
     // Subtask progress overrides raw status when subtasks exist
     const tWithSubs = {

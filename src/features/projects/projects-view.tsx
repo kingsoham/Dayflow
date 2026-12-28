@@ -14,8 +14,8 @@ import {
   ExternalLink,
 } from "lucide-react";
 import {
-  calculateProjectProgress,
   createProject,
+  getProjectProgressBreakdown,
   restoreItem,
   softDeleteProject,
 } from "@/lib/storage/local-store";
@@ -156,7 +156,9 @@ export function ProjectsView() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((project) => {
-            const pct = calculateProjectProgress(project, db.tasks);
+            const progress = getProjectProgressBreakdown(project, db.tasks);
+            const pct = progress.pct;
+            const statusLabel = project.status.replaceAll("_", " ");
             const openIssues = project.issues.filter(
               (i) => i.status === "open" || i.status === "in_progress"
             ).length;
@@ -201,7 +203,16 @@ export function ProjectsView() {
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-muted-foreground">
+                      <span
+                        className="text-muted-foreground"
+                        title={
+                          progress.source === "status"
+                            ? `Based on project status (${statusLabel})`
+                            : progress.source === "items"
+                              ? `Based on ${progress.done}/${progress.total} completed items`
+                              : "Manual progress override"
+                        }
+                      >
                         Progress ({project.progress_mode})
                       </span>
                       <span className="font-semibold tabular-nums text-foreground">

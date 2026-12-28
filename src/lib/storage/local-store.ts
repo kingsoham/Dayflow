@@ -565,9 +565,11 @@ export function getProjectProgressBreakdown(
     };
   }
 
+  const stagePct = PROJECT_STATUS_PROGRESS[project.status] ?? 0;
+
   if (total === 0) {
     return {
-      pct: PROJECT_STATUS_PROGRESS[project.status] ?? 0,
+      pct: stagePct,
       done: 0,
       total: 0,
       mode: "auto",
@@ -575,8 +577,19 @@ export function getProjectProgressBreakdown(
     };
   }
 
+  const itemPct = Math.round((weightedDone / total) * 100);
+  if (stagePct > itemPct) {
+    return {
+      pct: stagePct,
+      done,
+      total,
+      mode: "auto",
+      source: "status",
+    };
+  }
+
   return {
-    pct: Math.round((weightedDone / total) * 100),
+    pct: itemPct,
     done,
     total,
     mode: "auto",

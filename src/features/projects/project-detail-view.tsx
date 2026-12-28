@@ -249,7 +249,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               title={
                 project.progress_mode === "auto"
                   ? progress.source === "status"
-                    ? "Based on current project status. Add features, milestones, or linked tasks for item-level tracking."
+                    ? progress.total > 0
+                      ? `Uses the higher of your project stage (${pct}%) and linked items (${progress.done}/${progress.total}). Click to override manually.`
+                      : "Based on current project status. Add features, milestones, or linked tasks for item-level tracking."
                     : "Counts features, milestones, and linked tasks (including in-progress steps and subtasks). Click to override manually."
                   : "Manual override active. Click to switch back to auto calculation."
               }
