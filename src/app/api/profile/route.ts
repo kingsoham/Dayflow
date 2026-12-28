@@ -21,13 +21,29 @@ export const runtime = "nodejs";
 
 async function requireUser() {
   if (!isDatabaseConfigured()) {
-    return { error: NextResponse.json({ error: "Database not configured" }, { status: 503 }) };
+    return {
+      error: NextResponse.json(
+        { error: "Database not configured" },
+        { status: 503 }
+      ),
+    };
   }
-  const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session?.user?.id) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  try {
+    const session = await getAuth().api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return {
+        error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      };
+    }
+    return { userId: session.user.id, user: session.user };
+  } catch {
+    return {
+      error: NextResponse.json(
+        { error: "Unable to verify session." },
+        { status: 500 }
+      ),
+    };
   }
-  return { userId: session.user.id, user: session.user };
 }
 
 export async function GET() {
@@ -36,10 +52,23 @@ export async function GET() {
   const { userId, user } = authResult;
   const db = getDb();
 
-  const [profileRows, settingsRows] = await Promise.all([
-    db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1),
-    db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1),
-  ]);
+  let profileRows;
+  let settingsRows;
+  try {
+    [profileRows, settingsRows] = await Promise.all([
+      db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1),
+      db
+        .select()
+        .from(userSettings)
+        .where(eq(userSettings.userId, userId))
+        .limit(1),
+    ]);
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to load profile." },
+      { status: 500 }
+    );
+  }
 
   const p = profileRows[0];
   const s = settingsRows[0];
@@ -50,7 +79,7 @@ export async function GET() {
         ? {
             displayName: p.displayName,
             username: p.username,
-            email: p.email || user.email,
+            email: user.email || p.email,
             role: p.role,
             bio: p.bio,
             location: p.location,
@@ -99,17 +128,35 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const rl = checkRateLimit(`profile-put:${getClientIp(request)}`, 60, 60_000);
-  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
-
   const authResult = await requireUser();
   if ("error" in authResult) return authResult.error;
   const { userId, user } = authResult;
+
+  const rl = checkRateLimit(
+    `profile-put:${userId}:${getClientIp(request)}`,
+    60,
+    60_000
+  );
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
+  const declaredLen = Number(request.headers.get("content-length") ?? "0");
+  if (declaredLen > 5 * 1024 * 1024) {
+    return NextResponse.json(
+      { error: "Profile payload too large." },
+      { status: 413 }
+    );
+  }
 
   let rawText: string;
   let parsedBody: unknown;
   try {
     rawText = await request.text();
+    if (calculateUtf8Bytes(rawText) > 5 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "Profile payload too large." },
+        { status: 413 }
+      );
+    }
     parsedBody = JSON.parse(rawText);
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
@@ -126,9 +173,17 @@ export async function PUT(request: Request) {
 
   // Enforce hard 500 MB per-user storage cap (combined profile + workspace).
   const incomingProfileBytes = calculateUtf8Bytes(rawText);
-  const workspaceBytes = await getUserStoredBytes(userId, {
-    excludeProfileAndSettings: true,
-  });
+  let workspaceBytes = 0;
+  try {
+    workspaceBytes = await getUserStoredBytes(userId, {
+      excludeProfileAndSettings: true,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to verify storage quota." },
+      { status: 500 }
+    );
+  }
   const totalBytes = workspaceBytes + incomingProfileBytes;
   if (totalBytes > MAX_USER_STORAGE_BYTES) {
     return NextResponse.json(
@@ -145,34 +200,33 @@ export async function PUT(request: Request) {
   const db = getDb();
   const now = new Date().toISOString();
 
-  if (body.profile) {
-    const p = body.profile;
-    await db
-      .insert(profiles)
-      .values({
-        userId,
-        displayName: p.displayName ?? user.name ?? "Personal User",
-        username: p.username ?? "",
-        email: p.email ?? user.email ?? "",
-        role: p.role ?? "Developer",
-        bio: p.bio ?? "",
-        location: p.location ?? "",
-        website: p.website ?? "",
-        github: p.github ?? "",
-        linkedin: p.linkedin ?? "",
-        avatarDataUrl: p.avatarDataUrl ?? null,
-        timezone: p.timezone ?? "UTC",
-        dailyTaskGoal: Number.isFinite(p.dailyTaskGoal) ? Number(p.dailyTaskGoal) : 4,
-        defaultLanding: p.defaultLanding ?? "/dashboard",
-        joinedAt: p.joinedAt ?? now,
+  try {
+    if (body.profile) {
+      const p = body.profile;
+      const updateSet: Record<string, unknown> = {
+        email: user.email || "",
         updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: profiles.userId,
-        set: {
+      };
+      if (p.displayName !== undefined) updateSet.displayName = p.displayName;
+      if (p.username !== undefined) updateSet.username = p.username;
+      if (p.role !== undefined) updateSet.role = p.role;
+      if (p.bio !== undefined) updateSet.bio = p.bio;
+      if (p.location !== undefined) updateSet.location = p.location;
+      if (p.website !== undefined) updateSet.website = p.website;
+      if (p.github !== undefined) updateSet.github = p.github;
+      if (p.linkedin !== undefined) updateSet.linkedin = p.linkedin;
+      if (p.avatarDataUrl !== undefined) updateSet.avatarDataUrl = p.avatarDataUrl;
+      if (p.timezone !== undefined) updateSet.timezone = p.timezone;
+      if (p.dailyTaskGoal !== undefined) updateSet.dailyTaskGoal = p.dailyTaskGoal;
+      if (p.defaultLanding !== undefined) updateSet.defaultLanding = p.defaultLanding;
+
+      await db
+        .insert(profiles)
+        .values({
+          userId,
           displayName: p.displayName ?? user.name ?? "Personal User",
           username: p.username ?? "",
-          email: p.email ?? user.email ?? "",
+          email: user.email ?? "",
           role: p.role ?? "Developer",
           bio: p.bio ?? "",
           location: p.location ?? "",
@@ -181,31 +235,38 @@ export async function PUT(request: Request) {
           linkedin: p.linkedin ?? "",
           avatarDataUrl: p.avatarDataUrl ?? null,
           timezone: p.timezone ?? "UTC",
-          dailyTaskGoal: Number.isFinite(p.dailyTaskGoal) ? Number(p.dailyTaskGoal) : 4,
+          dailyTaskGoal: p.dailyTaskGoal ?? 4,
           defaultLanding: p.defaultLanding ?? "/dashboard",
+          joinedAt: p.joinedAt ?? now,
           updatedAt: now,
-        },
-      });
-  }
+        })
+        .onConflictDoUpdate({
+          target: profiles.userId,
+          set: updateSet,
+        });
+    }
 
-  if (body.settings) {
-    const s = body.settings;
-    await db
-      .insert(userSettings)
-      .values({
-        userId,
-        weekStartsOn: s.weekStartsOn ?? "sunday",
-        timeFormat: s.timeFormat ?? "12h",
-        defaultTaskPriority: s.defaultTaskPriority ?? "medium",
-        defaultTaskView: s.defaultTaskView ?? "list",
-        dueReminderWindow: s.dueReminderWindow ?? "1d",
-        showOverdueDot: s.showOverdueDot ?? true,
-        completionToasts: s.completionToasts ?? true,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: userSettings.userId,
-        set: {
+    if (body.settings) {
+      const s = body.settings;
+      const updateSet: Record<string, unknown> = { updatedAt: now };
+      if (s.weekStartsOn !== undefined) updateSet.weekStartsOn = s.weekStartsOn;
+      if (s.timeFormat !== undefined) updateSet.timeFormat = s.timeFormat;
+      if (s.defaultTaskPriority !== undefined) {
+        updateSet.defaultTaskPriority = s.defaultTaskPriority;
+      }
+      if (s.defaultTaskView !== undefined) updateSet.defaultTaskView = s.defaultTaskView;
+      if (s.dueReminderWindow !== undefined) {
+        updateSet.dueReminderWindow = s.dueReminderWindow;
+      }
+      if (s.showOverdueDot !== undefined) updateSet.showOverdueDot = s.showOverdueDot;
+      if (s.completionToasts !== undefined) {
+        updateSet.completionToasts = s.completionToasts;
+      }
+
+      await db
+        .insert(userSettings)
+        .values({
+          userId,
           weekStartsOn: s.weekStartsOn ?? "sunday",
           timeFormat: s.timeFormat ?? "12h",
           defaultTaskPriority: s.defaultTaskPriority ?? "medium",
@@ -214,8 +275,17 @@ export async function PUT(request: Request) {
           showOverdueDot: s.showOverdueDot ?? true,
           completionToasts: s.completionToasts ?? true,
           updatedAt: now,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: userSettings.userId,
+          set: updateSet,
+        });
+    }
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to save profile." },
+      { status: 500 }
+    );
   }
 
   return NextResponse.json({ ok: true, updatedAt: now });

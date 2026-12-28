@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import {
   Trash2,
   RotateCcw,
@@ -10,12 +9,17 @@ import {
   Folder,
   Inbox,
   Rocket,
+  BookOpen,
+  FileText,
+  Bookmark,
+  CalendarDays,
 } from "lucide-react";
 import {
   permanentlyDeleteItem,
   restoreItem,
   type TrashEntityType,
 } from "@/lib/storage/local-store";
+import { notifySuccess } from "@/lib/storage/settings-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import { cn, formatShortDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -40,7 +44,24 @@ const TYPE_META: Record<
   folder: { label: "Folder", icon: Folder },
   inbox: { label: "Inbox", icon: Inbox },
   project: { label: "Project", icon: Rocket },
+  subject: { label: "Subject", icon: BookOpen },
+  chapter: { label: "Chapter", icon: FileText },
+  study_topic: { label: "Topic", icon: Bookmark },
+  calendar_event: { label: "Event", icon: CalendarDays },
 };
+
+const FILTER_TABS: Array<{ id: TrashEntityType | "all"; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "task", label: "Tasks" },
+  { id: "note", label: "Notes" },
+  { id: "project", label: "Projects" },
+  { id: "folder", label: "Folders" },
+  { id: "inbox", label: "Inbox" },
+  { id: "subject", label: "Subjects" },
+  { id: "chapter", label: "Chapters" },
+  { id: "study_topic", label: "Topics" },
+  { id: "calendar_event", label: "Events" },
+];
 
 export function TrashView() {
   const db = useLocalDb();
@@ -64,6 +85,18 @@ export function TrashView() {
     for (const p of db.projects) {
       if (p.deleted_at) rows.push({ type: "project", id: p.id, title: p.name, deletedAt: p.deleted_at });
     }
+    for (const s of db.subjects) {
+      if (s.deleted_at) rows.push({ type: "subject", id: s.id, title: s.name, deletedAt: s.deleted_at });
+    }
+    for (const c of db.chapters) {
+      if (c.deleted_at) rows.push({ type: "chapter", id: c.id, title: c.title, deletedAt: c.deleted_at });
+    }
+    for (const st of db.study_topics) {
+      if (st.deleted_at) rows.push({ type: "study_topic", id: st.id, title: st.title, deletedAt: st.deleted_at });
+    }
+    for (const e of db.calendar_events) {
+      if (e.deleted_at) rows.push({ type: "calendar_event", id: e.id, title: e.title, deletedAt: e.deleted_at });
+    }
     return rows.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   }, [db]);
 
@@ -75,24 +108,24 @@ export function TrashView() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5">
-        {(["all", "task", "note", "project", "folder", "inbox"] as const).map((tab) => {
+        {FILTER_TABS.map((tab) => {
           const count =
-            tab === "all"
+            tab.id === "all"
               ? items.length
-              : items.filter((i) => i.type === tab).length;
+              : items.filter((i) => i.type === tab.id).length;
           return (
             <button
-              key={tab}
+              key={tab.id}
               type="button"
-              onClick={() => setFilter(tab)}
+              onClick={() => setFilter(tab.id)}
               className={cn(
-                "rounded-lg px-2.5 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer",
-                filter === tab
+                "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                filter === tab.id
                   ? "bg-primary text-primary-foreground"
                   : "border border-border bg-surface text-muted-foreground hover:text-foreground"
               )}
             >
-              {tab} <span className="ml-1 tabular-nums opacity-75">{count}</span>
+              {tab.label} <span className="ml-1 tabular-nums opacity-75">{count}</span>
             </button>
           );
         })}
@@ -101,8 +134,16 @@ export function TrashView() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Trash2 className="h-5 w-5" />}
-          title="Trash is empty"
-          description="Deleted tasks, notes, folders, and inbox items stay here safely so you can restore them anytime."
+          title={
+            items.length === 0
+              ? "Trash is empty"
+              : `No deleted ${FILTER_TABS.find((t) => t.id === filter)?.label.toLowerCase() ?? "items"}`
+          }
+          description={
+            items.length === 0
+              ? "Deleted tasks, notes, projects, folders, inbox items, study items, and calendar events stay here safely so you can restore them anytime."
+              : "Switch back to All to view other deleted items."
+          }
         />
       ) : (
         <Card className="divide-y divide-border overflow-hidden">
@@ -131,7 +172,7 @@ export function TrashView() {
                     variant="outline"
                     onClick={() => {
                       restoreItem(row.type, row.id);
-                      toast.success(`Restored "${row.title}"`);
+                      notifySuccess(`Restored "${row.title}"`);
                     }}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -160,7 +201,7 @@ export function TrashView() {
         onConfirm={() => {
           if (!purgeTarget) return;
           permanentlyDeleteItem(purgeTarget.type, purgeTarget.id);
-          toast.success("Permanently deleted");
+          notifySuccess("Permanently deleted");
           setPurgeTarget(null);
         }}
         onCancel={() => setPurgeTarget(null)}

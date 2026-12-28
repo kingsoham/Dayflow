@@ -56,9 +56,25 @@ export function AnalyticsView() {
     () => db.subjects.filter((s) => !s.deleted_at),
     [db.subjects]
   );
+  const activeSubjectIds = useMemo(
+    () => new Set(activeSubjects.map((s) => s.id)),
+    [activeSubjects]
+  );
+  const activeChapterIds = useMemo(
+    () =>
+      new Set(
+        db.chapters
+          .filter((c) => !c.deleted_at && activeSubjectIds.has(c.subject_id))
+          .map((c) => c.id)
+      ),
+    [db.chapters, activeSubjectIds]
+  );
   const activeTopics = useMemo(
-    () => db.study_topics.filter((t) => !t.deleted_at),
-    [db.study_topics]
+    () =>
+      db.study_topics.filter(
+        (t) => !t.deleted_at && activeChapterIds.has(t.chapter_id)
+      ),
+    [db.study_topics, activeChapterIds]
   );
 
   const completedTasks = useMemo(
@@ -131,16 +147,28 @@ export function AnalyticsView() {
   );
 
   const habitStats = useMemo(() => {
-    if (db.habits.length === 0) {
+    const activeHabits = db.habits.filter((h) => !h.is_archived);
+    if (activeHabits.length === 0) {
       return { rate: null as number | null, bestActiveStreak: 0, totalDone: 0 };
     }
-    const weeksFactor = range / 7;
     let totalTarget = 0;
     let totalDone = 0;
     let bestActiveStreak = 0;
 
-    for (const h of db.habits) {
-      totalTarget += Math.max(1, Math.round((h.target_per_week || 7) * weeksFactor));
+    for (const h of activeHabits) {
+      // Only count days since the habit was created so brand-new habits aren't penalized.
+      const createdDate = h.created_at ? new Date(h.created_at) : null;
+      const createdIso =
+        createdDate && !Number.isNaN(createdDate.getTime())
+          ? toLocalIsoDate(createdDate)
+          : "";
+      const activeDays = createdIso
+        ? Math.max(1, rangeIsos.filter((iso) => iso >= createdIso).length)
+        : range;
+      totalTarget += Math.max(
+        1,
+        Math.round((h.target_per_week || 7) * (activeDays / 7))
+      );
       totalDone += countCompletedOnDates(h.id, db.habit_logs, rangeIsos);
       const streak = calculateHabitStreak(h.id, db.habit_logs);
       if (streak > bestActiveStreak) bestActiveStreak = streak;

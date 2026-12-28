@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -16,9 +16,12 @@ import {
   Folder,
   Inbox,
   Calendar,
+  User,
+  Trash2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useLocalDb } from "@/lib/storage/use-local-db";
+import { cn } from "@/lib/utils";
 import { MAIN_NAV_ITEMS } from "./nav-items";
 
 export function CommandPalette({
@@ -34,6 +37,7 @@ export function CommandPalette({
   const db = useLocalDb();
   const { resolvedTheme, setTheme } = useTheme();
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const actions = useMemo(() => {
     const quick = [
@@ -59,20 +63,51 @@ export function CommandPalette({
       },
     ];
 
-    const pages = MAIN_NAV_ITEMS.map((item) => ({
-      id: item.href,
-      label: item.label,
-      group: "Navigation",
-      icon: item.icon,
-      run: () => {
-        router.push(item.href);
-        onClose();
+    const pages = [
+      ...MAIN_NAV_ITEMS.map((item) => ({
+        id: item.href,
+        label: item.label,
+        group: "Navigation",
+        icon: item.icon,
+        run: () => {
+          router.push(item.href);
+          onClose();
+        },
+      })),
+      {
+        id: "/profile",
+        label: "Profile",
+        group: "Navigation",
+        icon: User,
+        run: () => {
+          router.push("/profile");
+          onClose();
+        },
       },
-    }));
+      {
+        id: "/trash",
+        label: "Trash",
+        group: "Navigation",
+        icon: Trash2,
+        run: () => {
+          router.push("/trash");
+          onClose();
+        },
+      },
+    ];
 
     const all = [...quick, ...pages];
     const q = query.trim().toLowerCase();
     if (!q) return all;
+
+    const activeSubjectIds = new Set(
+      db.subjects.filter((s) => !s.deleted_at).map((s) => s.id)
+    );
+    const activeChapterIds = new Set(
+      db.chapters
+        .filter((c) => !c.deleted_at && activeSubjectIds.has(c.subject_id))
+        .map((c) => c.id)
+    );
 
     const entityHits = [
       ...db.tasks
@@ -120,7 +155,12 @@ export function CommandPalette({
           },
         })),
       ...db.study_topics
-        .filter((tp) => !tp.deleted_at && tp.title.toLowerCase().includes(q))
+        .filter(
+          (tp) =>
+            !tp.deleted_at &&
+            activeChapterIds.has(tp.chapter_id) &&
+            tp.title.toLowerCase().includes(q)
+        )
         .slice(0, 3)
         .map((tp) => ({
           id: `topic-${tp.id}`,
@@ -179,16 +219,52 @@ export function CommandPalette({
     ];
   }, [query, resolvedTheme, router, onClose, onOpenCapture, setTheme, db]);
 
+  function handleClose() {
+    setQuery("");
+    setActiveIndex(0);
+    onClose();
+  }
+
+  const safeActiveIndex =
+    actions.length === 0 ? 0 : Math.min(activeIndex, actions.length - 1);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setQuery("");
+        setActiveIndex(0);
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex((prev) =>
+          actions.length === 0 ? 0 : (prev + 1) % actions.length
+        );
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex((prev) =>
+          actions.length === 0 ? 0 : (prev - 1 + actions.length) % actions.length
+        );
+      } else if (e.key === "Enter" && actions[safeActiveIndex]) {
+        e.preventDefault();
+        actions[safeActiveIndex].run();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, actions, safeActiveIndex, onClose]);
+
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] "
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]"
       role="dialog"
       aria-modal="true"
       aria-label="Global Search and Command Palette"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div className="w-full max-w-lg overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow-popover)]">
@@ -197,13 +273,17 @@ export function CommandPalette({
           <input
             autoFocus
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search pages or run an action..."
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            placeholder="Search tasks, notes, projects, or actions..."
+            aria-label="Search DAYFLOW"
             className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="rounded-md p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
             aria-label="Close search"
           >
@@ -214,24 +294,29 @@ export function CommandPalette({
         <div className="max-h-80 overflow-y-auto p-2">
           {actions.length === 0 ? (
             <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-              No matching pages or actions. Full cross-entity search connects in Phase 3.
+              No matching tasks, notes, projects, pages, or actions found.
             </p>
           ) : (
             <div className="space-y-1">
-              {actions.map((action) => {
+              {actions.map((action, idx) => {
                 const Icon = action.icon;
+                const isActive = idx === safeActiveIndex;
                 return (
                   <button
                     key={action.id}
                     type="button"
                     onClick={action.run}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-surface-muted cursor-pointer"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-foreground transition-colors cursor-pointer",
+                      isActive ? "bg-surface-muted" : "hover:bg-surface-muted"
+                    )}
                   >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="h-4 w-4 text-muted-foreground" />
-                      <span>{action.label}</span>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{action.label}</span>
                     </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   </button>
                 );
               })}

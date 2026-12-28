@@ -16,9 +16,6 @@ import { getUserStoredBytes } from "@/lib/storage/server-quota";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const rl = checkRateLimit(`storage-usage:${getClientIp(request)}`, 60, 60_000);
-  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
-
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { error: "Database not configured" },
@@ -26,13 +23,37 @@ export async function GET(request: Request) {
     );
   }
 
-  const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  let userId: string;
+  try {
+    const session = await getAuth().api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    userId = session.user.id;
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to verify session." },
+      { status: 500 }
+    );
   }
 
-  const usedBytes = await getUserStoredBytes(session.user.id);
-  return NextResponse.json(
-    calculateQuotaUsage(usedBytes, MAX_USER_STORAGE_BYTES)
+  const rl = checkRateLimit(
+    `storage-usage:${userId}:${getClientIp(request)}`,
+    60,
+    60_000
   );
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
+  try {
+    const usedBytes = await getUserStoredBytes(userId);
+    return NextResponse.json(
+      calculateQuotaUsage(usedBytes, MAX_USER_STORAGE_BYTES),
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to calculate storage usage." },
+      { status: 500 }
+    );
+  }
 }

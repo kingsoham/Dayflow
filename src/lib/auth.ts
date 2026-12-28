@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
@@ -14,6 +15,9 @@ function getTrustedOrigins(): string[] {
   ]);
   const primary = process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
   if (primary) origins.add(primary.replace(/\/+$/, ""));
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL.replace(/\/+$/, "")}`);
+  }
   if (process.env.NODE_ENV !== "production") {
     origins.add("http://localhost:3000");
     origins.add("http://127.0.0.1:3000");
@@ -23,9 +27,15 @@ function getTrustedOrigins(): string[] {
 
 function createAuth() {
   const isProd = process.env.NODE_ENV === "production";
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (isProd && (!secret || secret.length < 16)) {
+    throw new Error("BETTER_AUTH_SECRET must be set to a strong secret in production.");
+  }
+
   const baseURL =
     process.env.BETTER_AUTH_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined) ||
     (isProd ? "https://dayflow.cc.cd" : "http://localhost:3000");
 
   return betterAuth({
@@ -38,7 +48,7 @@ function createAuth() {
         verification: schema.verification,
       },
     }),
-    secret: process.env.BETTER_AUTH_SECRET,
+    secret,
     baseURL,
     trustedOrigins: getTrustedOrigins(),
     emailAndPassword: {
@@ -52,6 +62,28 @@ function createAuth() {
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 60, max: 5 },
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (userData) => {
+            const record = userData as Record<string, unknown>;
+            if (record.ageConfirmed !== true) {
+              throw new APIError("BAD_REQUEST", {
+                message:
+                  "You must confirm you are 18+ and accept the Privacy Policy and Terms.",
+              });
+            }
+            return {
+              data: {
+                ...userData,
+                ageConfirmed: true,
+                consentAt: new Date(),
+              },
+            };
+          },
+        },
       },
     },
     advanced: {

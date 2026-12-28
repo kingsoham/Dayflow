@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { HabitLogRecord } from "@/lib/storage/types";
+import { useAppSettings } from "@/lib/storage/settings-store";
 import { cn } from "@/lib/utils";
 import { buildHeatmapWeeks, type HeatmapCell } from "./goal-metrics";
 
@@ -28,11 +29,16 @@ export function HabitHeatmap({
   title?: string;
   subtitle?: string;
 }) {
+  const settings = useAppSettings();
   const [hovered, setHovered] = useState<HeatmapCell | null>(null);
+  const weekLabels =
+    settings.weekStartsOn === "monday"
+      ? [...DAY_LABELS.slice(1), DAY_LABELS[0]]
+      : DAY_LABELS;
 
   const weeks = useMemo(
-    () => buildHeatmapWeeks(habitIds, logs, weekCount),
-    [habitIds, logs, weekCount]
+    () => buildHeatmapWeeks(habitIds, logs, weekCount, new Date(), settings.weekStartsOn),
+    [habitIds, logs, weekCount, settings.weekStartsOn]
   );
 
   const activeDays = useMemo(() => {
@@ -93,7 +99,7 @@ export function HabitHeatmap({
           <div className="flex gap-[3px]">
             {/* Weekday axis */}
             <div className="flex w-4 flex-col gap-[3px] pr-0.5 text-right text-[9px] font-medium leading-[12px] text-muted-foreground">
-              {DAY_LABELS.map((d, i) => (
+              {weekLabels.map((d, i) => (
                 <span key={`${d}-${i}`} className="h-3">
                   {i === 1 || i === 3 || i === 5 ? d : ""}
                 </span>

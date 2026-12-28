@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -33,7 +33,9 @@ import {
   restoreItem,
   softDeleteFolder,
   updateFolder,
+  wouldCreateFolderCycle,
 } from "@/lib/storage/local-store";
+import { notifySuccess } from "@/lib/storage/settings-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import {
   FOLDER_COLORS,
@@ -138,9 +140,21 @@ export function WorkspaceView() {
     return (
       db.projects.filter((p) => !p.deleted_at && p.folder_id === folderId).length +
       db.tasks.filter((t) => !t.deleted_at && t.folder_id === folderId).length +
-      db.notes.filter((n) => !n.deleted_at && n.folder_id === folderId).length
+      db.notes.filter((n) => !n.deleted_at && n.folder_id === folderId).length +
+      db.inbox.filter((i) => !i.deleted_at && i.folder_id === folderId).length +
+      db.subjects.filter((s) => !s.deleted_at && s.folder_id === folderId).length +
+      db.calendar_events.filter((e) => !e.deleted_at && e.folder_id === folderId).length
     );
   }
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen]);
 
   function openCreate(parentId: string | null = null) {
     setEditing(null);
@@ -201,7 +215,7 @@ export function WorkspaceView() {
     softDeleteFolder(targetId);
     if (selectedId === targetId) setSelectedId(null);
     setDeleteTarget(null);
-    toast.success("Folder moved to Trash", {
+    notifySuccess("Folder moved to Trash", {
       action: {
         label: "Undo",
         onClick: () => restoreItem("folder", targetId),
@@ -231,47 +245,51 @@ export function WorkspaceView() {
             )}
             style={{ paddingLeft: `${Math.min(depth, 5) * 14 + 8}px` }}
           >
-            <button
-              type="button"
-              onClick={() => setSelectedId(folder.id)}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
-            >
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               {hasChildren ? (
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation();
+                <button
+                  type="button"
+                  onClick={() =>
                     setExpanded((prev) => ({
                       ...prev,
                       [folder.id]: !prev[folder.id],
-                    }));
-                  }}
-                  className="shrink-0 opacity-70 hover:opacity-100"
+                    }))
+                  }
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? "Collapse" : "Expand"} ${folder.name}`}
+                  className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
                 >
                   {isExpanded ? (
                     <ChevronDown className="h-3.5 w-3.5" />
                   ) : (
                     <ChevronRight className="h-3.5 w-3.5" />
                   )}
-                </span>
+                </button>
               ) : (
-                <span className="w-3.5 shrink-0" />
+                <span className="w-4 shrink-0" />
               )}
-              <span
-                className={cn(
-                  "flex h-5 w-5 shrink-0 items-center justify-center rounded",
-                  isSelected ? "bg-white/15" : "bg-surface-muted"
-                )}
+              <button
+                type="button"
+                onClick={() => setSelectedId(folder.id)}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
               >
-                <FolderIcon
-                  name={folder.icon}
+                <span
                   className={cn(
-                    "h-3 w-3",
-                    isSelected ? "text-primary-foreground" : "text-foreground"
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded",
+                    isSelected ? "bg-white/15" : "bg-surface-muted"
                   )}
-                />
-              </span>
-              <span className="truncate text-xs font-medium">{folder.name}</span>
-            </button>
+                >
+                  <FolderIcon
+                    name={folder.icon}
+                    className={cn(
+                      "h-3 w-3",
+                      isSelected ? "text-primary-foreground" : "text-foreground"
+                    )}
+                  />
+                </span>
+                <span className="truncate text-xs font-medium">{folder.name}</span>
+              </button>
+            </div>
 
             <div className="flex shrink-0 items-center gap-0.5">
               {itemCount > 0 && (
@@ -290,7 +308,7 @@ export function WorkspaceView() {
                 type="button"
                 onClick={() => openEdit(folder)}
                 className={cn(
-                  "hidden rounded p-1 group-hover:inline-flex cursor-pointer",
+                  "hidden rounded p-1 group-hover:inline-flex group-focus-within:inline-flex cursor-pointer",
                   isSelected
                     ? "hover:bg-white/15"
                     : "text-muted-foreground hover:bg-surface hover:text-foreground"
@@ -303,7 +321,7 @@ export function WorkspaceView() {
                 type="button"
                 onClick={() => setDeleteTarget(folder)}
                 className={cn(
-                  "hidden rounded p-1 group-hover:inline-flex cursor-pointer",
+                  "hidden rounded p-1 group-hover:inline-flex group-focus-within:inline-flex cursor-pointer",
                   isSelected
                     ? "hover:bg-white/15"
                     : "text-muted-foreground hover:bg-danger-soft hover:text-danger"
@@ -703,7 +721,11 @@ export function WorkspaceView() {
               >
                 <option value="">None (top level)</option>
                 {activeFolders
-                  .filter((f) => f.id !== editing?.id)
+                  .filter(
+                    (f) =>
+                      !editing ||
+                      !wouldCreateFolderCycle(activeFolders, editing.id, f.id)
+                  )
                   .map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.name}
@@ -779,7 +801,7 @@ export function WorkspaceView() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title={`Delete "${deleteTarget?.name ?? ""}"?`}
-        description="This folder will be moved to Trash where you can restore it for 30 days."
+        description="This folder and any nested subfolders will move to Trash where you can restore them anytime."
         confirmLabel="Move to Trash"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}

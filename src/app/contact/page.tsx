@@ -6,6 +6,8 @@ import { BrandMark } from "@/components/shared/brand-mark";
 export const metadata: Metadata = {
   title: "Contact",
   description: "Support and Grievance Officer contact details for DAYFLOW by OMG India.",
+  alternates: { canonical: "/contact" },
+  openGraph: { url: "/contact", title: "Contact · DAYFLOW" },
 };
 
 export default function ContactPage() {
@@ -13,11 +15,12 @@ export default function ContactPage() {
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         <div className="mb-8 flex items-center justify-between border-b border-border pb-5">
-          <Link href="/dashboard">
+          <Link href="/dashboard" prefetch={false}>
             <BrandMark />
           </Link>
           <Link
             href="/dashboard"
+            prefetch={false}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

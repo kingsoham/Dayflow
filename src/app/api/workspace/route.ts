@@ -287,17 +287,35 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const rl = checkRateLimit(`workspace-put:${getClientIp(request)}`, 60, 60_000);
-  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
-
   const authResult = await requireUser();
   if ("error" in authResult) return authResult.error;
   const { userId } = authResult;
+
+  const rl = checkRateLimit(
+    `workspace-put:${userId}:${getClientIp(request)}`,
+    60,
+    60_000
+  );
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
+  const declaredLen = Number(request.headers.get("content-length") ?? "0");
+  if (declaredLen > 25 * 1024 * 1024) {
+    return NextResponse.json(
+      { error: "Payload too large for a single sync request." },
+      { status: 413 }
+    );
+  }
 
   let rawText: string;
   let rawJson: unknown;
   try {
     rawText = await request.text();
+    if (calculateUtf8Bytes(rawText) > 25 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "Payload too large for a single sync request." },
+        { status: 413 }
+      );
+    }
     rawJson = JSON.parse(rawText);
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
@@ -326,9 +344,17 @@ export async function PUT(request: Request) {
     );
   }
 
-  const profileBytes = await getUserStoredBytes(userId, {
-    excludeWorkspace: true,
-  });
+  let profileBytes = 0;
+  try {
+    profileBytes = await getUserStoredBytes(userId, {
+      excludeWorkspace: true,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to verify storage quota." },
+      { status: 500 }
+    );
+  }
   const totalBytes = profileBytes + incomingWorkspaceBytes;
   if (totalBytes > MAX_USER_STORAGE_BYTES) {
     return NextResponse.json(
@@ -343,6 +369,41 @@ export async function PUT(request: Request) {
   }
 
   const db = getDb();
+
+  function dedupeById<T extends { id: string }>(rows: T[]): T[] {
+    const seen = new Set<string>();
+    const out: T[] = [];
+    for (const r of rows) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push(r);
+    }
+    return out;
+  }
+
+  function dedupeHabitLogs(
+    rows: LocalDatabase["habit_logs"]
+  ): LocalDatabase["habit_logs"] {
+    const seenIds = new Set<string>();
+    const seenKeys = new Set<string>();
+    const out: LocalDatabase["habit_logs"] = [];
+    for (const r of rows) {
+      const k = `${r.habit_id}::${r.log_date}`;
+      if (seenIds.has(r.id) || seenKeys.has(k)) continue;
+      seenIds.add(r.id);
+      seenKeys.add(k);
+      out.push(r);
+    }
+    return out;
+  }
+
+  function chunk<T>(rows: T[], size = 400): T[][] {
+    const result: T[][] = [];
+    for (let i = 0; i < rows.length; i += size) {
+      result.push(rows.slice(i, i + size));
+    }
+    return result;
+  }
 
   // Replace only this authenticated user's rows inside a single atomic DB batch.
   const queries: BatchItem<"pg">[] = [
@@ -361,10 +422,10 @@ export async function PUT(request: Request) {
     db.delete(habitLogs).where(eq(habitLogs.userId, userId)),
   ];
 
-  if (Array.isArray(body.folders) && body.folders.length > 0) {
+  for (const part of chunk(dedupeById(body.folders))) {
     queries.push(
       db.insert(folders).values(
-        body.folders.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           parentId: r.parent_id,
@@ -379,10 +440,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.projects) && body.projects.length > 0) {
+  for (const part of chunk(dedupeById(body.projects))) {
     queries.push(
       db.insert(projects).values(
-        body.projects.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           folderId: r.folder_id,
@@ -411,10 +472,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.tasks) && body.tasks.length > 0) {
+  for (const part of chunk(dedupeById(body.tasks))) {
     queries.push(
       db.insert(tasks).values(
-        body.tasks.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           folderId: r.folder_id,
@@ -436,10 +497,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.inbox) && body.inbox.length > 0) {
+  for (const part of chunk(dedupeById(body.inbox))) {
     queries.push(
       db.insert(inboxItems).values(
-        body.inbox.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           folderId: r.folder_id,
@@ -457,10 +518,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.notes) && body.notes.length > 0) {
+  for (const part of chunk(dedupeById(body.notes))) {
     queries.push(
       db.insert(notes).values(
-        body.notes.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           folderId: r.folder_id,
@@ -480,10 +541,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.subjects) && body.subjects.length > 0) {
+  for (const part of chunk(dedupeById(body.subjects))) {
     queries.push(
       db.insert(subjects).values(
-        body.subjects.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           folderId: r.folder_id,
@@ -498,10 +559,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.chapters) && body.chapters.length > 0) {
+  for (const part of chunk(dedupeById(body.chapters))) {
     queries.push(
       db.insert(chapters).values(
-        body.chapters.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           subjectId: r.subject_id,
@@ -514,10 +575,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.study_topics) && body.study_topics.length > 0) {
+  for (const part of chunk(dedupeById(body.study_topics))) {
     queries.push(
       db.insert(studyTopics).values(
-        body.study_topics.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           chapterId: r.chapter_id,
@@ -539,10 +600,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.study_sessions) && body.study_sessions.length > 0) {
+  for (const part of chunk(dedupeById(body.study_sessions))) {
     queries.push(
       db.insert(studySessions).values(
-        body.study_sessions.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           subjectId: r.subject_id,
@@ -553,10 +614,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.calendar_events) && body.calendar_events.length > 0) {
+  for (const part of chunk(dedupeById(body.calendar_events))) {
     queries.push(
       db.insert(calendarEvents).values(
-        body.calendar_events.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           title: r.title,
@@ -576,10 +637,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.goals) && body.goals.length > 0) {
+  for (const part of chunk(dedupeById(body.goals))) {
     queries.push(
       db.insert(goals).values(
-        body.goals.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           title: r.title,
@@ -596,10 +657,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.habits) && body.habits.length > 0) {
+  for (const part of chunk(dedupeById(body.habits))) {
     queries.push(
       db.insert(habits).values(
-        body.habits.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           title: r.title,
@@ -613,10 +674,10 @@ export async function PUT(request: Request) {
       )
     );
   }
-  if (Array.isArray(body.habit_logs) && body.habit_logs.length > 0) {
+  for (const part of chunk(dedupeHabitLogs(body.habit_logs))) {
     queries.push(
       db.insert(habitLogs).values(
-        body.habit_logs.map((r) => ({
+        part.map((r) => ({
           id: r.id,
           userId,
           habitId: r.habit_id,

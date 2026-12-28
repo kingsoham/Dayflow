@@ -23,11 +23,46 @@ import type {
   SubtaskItem,
   TaskRecord,
 } from "./types";
+import { toast } from "sonner";
 import type { Priority, ProjectStatus, TaskStatus } from "@/types/dayflow";
 import { toLocalIsoDate } from "@/lib/utils";
 
 const STORAGE_KEY = "dayflow_local_db_v1";
+const OWNER_KEY = "dayflow_owner_user_id_v1";
 export const STORE_UPDATED_EVENT = "dayflow:store-updated";
+
+export function readDbOwner(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setDbOwner(userId: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (userId) {
+      window.localStorage.setItem(OWNER_KEY, userId);
+    } else {
+      window.localStorage.removeItem(OWNER_KEY);
+    }
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+export function clearLocalDbCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(OWNER_KEY);
+    window.dispatchEvent(new CustomEvent(STORE_UPDATED_EVENT));
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -82,13 +117,18 @@ export function readDb(): LocalDatabase {
   }
 }
 
-export function writeDb(db: LocalDatabase): void {
-  if (typeof window === "undefined") return;
+export function writeDb(db: LocalDatabase): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     window.dispatchEvent(new CustomEvent(STORE_UPDATED_EVENT));
+    return true;
   } catch {
-    // Ignore storage quota errors cleanly.
+    toast.error(
+      "Browser storage is full. Delete old items or shrink your avatar to keep saving changes.",
+      { id: "dayflow-local-quota-error" }
+    );
+    return false;
   }
 }
 
@@ -166,13 +206,32 @@ export function updateFolder(
   return { ok: true, folder: updated };
 }
 
+function collectFolderDescendants(
+  folders: FolderRecord[],
+  rootId: string
+): Set<string> {
+  const result = new Set<string>([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const f of folders) {
+      if (f.parent_id && result.has(f.parent_id) && !result.has(f.id)) {
+        result.add(f.id);
+        changed = true;
+      }
+    }
+  }
+  return result;
+}
+
 export function softDeleteFolder(id: string): void {
   const db = readDb();
   const ts = nowIso();
+  const ids = collectFolderDescendants(db.folders, id);
   writeDb({
     ...db,
     folders: db.folders.map((f) =>
-      f.id === id ? { ...f, deleted_at: ts, updated_at: ts } : f
+      ids.has(f.id) ? { ...f, deleted_at: f.deleted_at ?? ts, updated_at: ts } : f
     ),
   });
 }
@@ -227,7 +286,7 @@ export function updateTask(
   const ts = nowIso();
   const nextStatus = patch.status ?? existing.status;
   const completedAt =
-    patch.status !== undefined
+    patch.status !== undefined && patch.status !== existing.status
       ? nextStatus === "completed"
         ? ts
         : null
@@ -235,7 +294,7 @@ export function updateTask(
   const updated: TaskRecord = {
     ...existing,
     ...patch,
-    title: patch.title !== undefined ? patch.title.trim() : existing.title,
+    title: patch.title !== undefined ? patch.title : existing.title,
     status: nextStatus,
     completed_at: completedAt,
     updated_at: ts,
@@ -337,7 +396,9 @@ export function convertInboxItem(
 ): { createdId: string } | null {
   const db = readDb();
   const item = db.inbox.find((i) => i.id === id);
-  if (!item) return null;
+  if (!item || item.deleted_at || item.status === "processed" || item.converted_id) {
+    return null;
+  }
 
   let createdId = "";
   if (target === "task") {
@@ -358,7 +419,7 @@ export function convertInboxItem(
     createdId = createProject({
       name: item.title,
       description: item.description,
-      deadline: item.due_date,
+      start_date: item.due_date,
       folder_id: item.folder_id,
     }).id;
   } else {
@@ -366,7 +427,7 @@ export function convertInboxItem(
     const currentDb = readDb();
     let subject = currentDb.subjects.find((s) => !s.deleted_at);
     if (!subject) {
-      subject = createSubject({ name: "General Studies", color: "#10b981" });
+      subject = createSubject({ name: "General Studies", color: "#0f766e" });
     }
     const freshDb = readDb();
     let chapter = freshDb.chapters.find(
@@ -721,10 +782,21 @@ export function createSubject(input: {
 export function softDeleteSubject(id: string): void {
   const db = readDb();
   const ts = nowIso();
+  const chapterIds = new Set(
+    db.chapters.filter((c) => c.subject_id === id).map((c) => c.id)
+  );
   writeDb({
     ...db,
     subjects: db.subjects.map((s) =>
       s.id === id ? { ...s, deleted_at: ts, updated_at: ts } : s
+    ),
+    chapters: db.chapters.map((c) =>
+      chapterIds.has(c.id) ? { ...c, deleted_at: c.deleted_at ?? ts, updated_at: ts } : c
+    ),
+    study_topics: db.study_topics.map((t) =>
+      chapterIds.has(t.chapter_id)
+        ? { ...t, deleted_at: t.deleted_at ?? ts, updated_at: ts }
+        : t
     ),
   });
 }
@@ -756,6 +828,20 @@ export function softDeleteChapter(id: string): void {
     ...db,
     chapters: db.chapters.map((c) =>
       c.id === id ? { ...c, deleted_at: ts, updated_at: ts } : c
+    ),
+    study_topics: db.study_topics.map((t) =>
+      t.chapter_id === id ? { ...t, deleted_at: t.deleted_at ?? ts, updated_at: ts } : t
+    ),
+  });
+}
+
+export function softDeleteStudyTopic(id: string): void {
+  const db = readDb();
+  const ts = nowIso();
+  writeDb({
+    ...db,
+    study_topics: db.study_topics.map((t) =>
+      t.id === id ? { ...t, deleted_at: ts, updated_at: ts } : t
     ),
   });
 }
@@ -913,13 +999,40 @@ export function createGoal(input: {
   return goal;
 }
 
+/**
+ * Automatically resets daily/weekly goals when their period has expired.
+ */
+export function normalizeGoalForCurrentPeriod(
+  goal: GoalRecord,
+  todayIso: string = toLocalIsoDate()
+): GoalRecord {
+  if (goal.period_end >= todayIso) return goal;
+  const end =
+    goal.scope === "weekly"
+      ? (() => {
+          const d = new Date(`${todayIso}T00:00:00`);
+          d.setDate(d.getDate() + 6);
+          return toLocalIsoDate(d);
+        })()
+      : todayIso;
+  return {
+    ...goal,
+    current_value: 0,
+    is_completed: false,
+    period_start: todayIso,
+    period_end: end,
+  };
+}
+
 export function updateGoalProgress(id: string, nextValue: number): void {
   const db = readDb();
   const ts = nowIso();
+  const today = toLocalIsoDate();
   writeDb({
     ...db,
-    goals: db.goals.map((g) => {
-      if (g.id !== id) return g;
+    goals: db.goals.map((raw) => {
+      if (raw.id !== id) return raw;
+      const g = normalizeGoalForCurrentPeriod(raw, today);
       const clamped = Math.max(0, nextValue);
       return {
         ...g,
@@ -1027,17 +1140,33 @@ export function calculateHabitStreak(
 // -----------------------------------------------------------------------------
 // Trash Recovery & Permanent Delete
 // -----------------------------------------------------------------------------
-export type TrashEntityType = "folder" | "task" | "inbox" | "note" | "project";
+export type TrashEntityType =
+  | "folder"
+  | "task"
+  | "inbox"
+  | "note"
+  | "project"
+  | "subject"
+  | "chapter"
+  | "study_topic"
+  | "calendar_event";
 
 export function restoreItem(type: TrashEntityType, id: string): void {
   const db = readDb();
   const ts = nowIso();
   if (type === "folder") {
+    const activeIds = new Set(
+      db.folders.filter((f) => !f.deleted_at).map((f) => f.id)
+    );
     writeDb({
       ...db,
-      folders: db.folders.map((f) =>
-        f.id === id ? { ...f, deleted_at: null, updated_at: ts } : f
-      ),
+      folders: db.folders.map((f) => {
+        if (f.id !== id) return f;
+        // Reparent to root if original parent is deleted or purged so restored folder stays visible.
+        const parentId =
+          f.parent_id && activeIds.has(f.parent_id) ? f.parent_id : null;
+        return { ...f, parent_id: parentId, deleted_at: null, updated_at: ts };
+      }),
     });
   } else if (type === "task") {
     writeDb({
@@ -1060,6 +1189,74 @@ export function restoreItem(type: TrashEntityType, id: string): void {
         p.id === id ? { ...p, deleted_at: null, updated_at: ts } : p
       ),
     });
+  } else if (type === "subject") {
+    const chapterIds = new Set(
+      db.chapters.filter((c) => c.subject_id === id).map((c) => c.id)
+    );
+    writeDb({
+      ...db,
+      subjects: db.subjects.map((s) =>
+        s.id === id ? { ...s, deleted_at: null, updated_at: ts } : s
+      ),
+      chapters: db.chapters.map((c) =>
+        chapterIds.has(c.id) ? { ...c, deleted_at: null, updated_at: ts } : c
+      ),
+      study_topics: db.study_topics.map((t) =>
+        chapterIds.has(t.chapter_id)
+          ? { ...t, deleted_at: null, updated_at: ts }
+          : t
+      ),
+    });
+  } else if (type === "chapter") {
+    const chapter = db.chapters.find((c) => c.id === id);
+    writeDb({
+      ...db,
+      subjects: chapter
+        ? db.subjects.map((s) =>
+            s.id === chapter.subject_id && s.deleted_at
+              ? { ...s, deleted_at: null, updated_at: ts }
+              : s
+          )
+        : db.subjects,
+      chapters: db.chapters.map((c) =>
+        c.id === id ? { ...c, deleted_at: null, updated_at: ts } : c
+      ),
+      study_topics: db.study_topics.map((t) =>
+        t.chapter_id === id ? { ...t, deleted_at: null, updated_at: ts } : t
+      ),
+    });
+  } else if (type === "study_topic") {
+    const topic = db.study_topics.find((t) => t.id === id);
+    const parentChapter = topic
+      ? db.chapters.find((c) => c.id === topic.chapter_id)
+      : null;
+    writeDb({
+      ...db,
+      subjects: parentChapter
+        ? db.subjects.map((s) =>
+            s.id === parentChapter.subject_id && s.deleted_at
+              ? { ...s, deleted_at: null, updated_at: ts }
+              : s
+          )
+        : db.subjects,
+      chapters: parentChapter
+        ? db.chapters.map((c) =>
+            c.id === parentChapter.id && c.deleted_at
+              ? { ...c, deleted_at: null, updated_at: ts }
+              : c
+          )
+        : db.chapters,
+      study_topics: db.study_topics.map((t) =>
+        t.id === id ? { ...t, deleted_at: null, updated_at: ts } : t
+      ),
+    });
+  } else if (type === "calendar_event") {
+    writeDb({
+      ...db,
+      calendar_events: db.calendar_events.map((e) =>
+        e.id === id ? { ...e, deleted_at: null, updated_at: ts } : e
+      ),
+    });
   } else {
     writeDb({
       ...db,
@@ -1073,13 +1270,83 @@ export function restoreItem(type: TrashEntityType, id: string): void {
 export function permanentlyDeleteItem(type: TrashEntityType, id: string): void {
   const db = readDb();
   if (type === "folder") {
-    writeDb({ ...db, folders: db.folders.filter((f) => f.id !== id) });
+    writeDb({
+      ...db,
+      folders: db.folders
+        .filter((f) => f.id !== id)
+        .map((f) => (f.parent_id === id ? { ...f, parent_id: null } : f)),
+      tasks: db.tasks.map((t) =>
+        t.folder_id === id ? { ...t, folder_id: null } : t
+      ),
+      inbox: db.inbox.map((i) =>
+        i.folder_id === id ? { ...i, folder_id: null } : i
+      ),
+      notes: db.notes.map((n) =>
+        n.folder_id === id ? { ...n, folder_id: null } : n
+      ),
+      projects: db.projects.map((p) =>
+        p.folder_id === id ? { ...p, folder_id: null } : p
+      ),
+      subjects: db.subjects.map((s) =>
+        s.folder_id === id ? { ...s, folder_id: null } : s
+      ),
+      calendar_events: db.calendar_events.map((e) =>
+        e.folder_id === id ? { ...e, folder_id: null } : e
+      ),
+    });
   } else if (type === "task") {
-    writeDb({ ...db, tasks: db.tasks.filter((t) => t.id !== id) });
+    writeDb({
+      ...db,
+      tasks: db.tasks.filter((t) => t.id !== id),
+      calendar_events: db.calendar_events.map((e) =>
+        e.task_id === id ? { ...e, task_id: null } : e
+      ),
+    });
   } else if (type === "inbox") {
     writeDb({ ...db, inbox: db.inbox.filter((i) => i.id !== id) });
   } else if (type === "project") {
-    writeDb({ ...db, projects: db.projects.filter((p) => p.id !== id) });
+    writeDb({
+      ...db,
+      projects: db.projects.filter((p) => p.id !== id),
+      tasks: db.tasks.map((t) =>
+        t.project_id === id ? { ...t, project_id: null } : t
+      ),
+      notes: db.notes.map((n) =>
+        n.project_id === id ? { ...n, project_id: null } : n
+      ),
+      calendar_events: db.calendar_events.map((e) =>
+        e.project_id === id ? { ...e, project_id: null } : e
+      ),
+    });
+  } else if (type === "subject") {
+    const chIds = new Set(
+      db.chapters.filter((c) => c.subject_id === id).map((c) => c.id)
+    );
+    writeDb({
+      ...db,
+      subjects: db.subjects.filter((s) => s.id !== id),
+      chapters: db.chapters.filter((c) => c.subject_id !== id),
+      study_topics: db.study_topics.filter((t) => !chIds.has(t.chapter_id)),
+      study_sessions: db.study_sessions.map((s) =>
+        s.subject_id === id ? { ...s, subject_id: null } : s
+      ),
+    });
+  } else if (type === "chapter") {
+    writeDb({
+      ...db,
+      chapters: db.chapters.filter((c) => c.id !== id),
+      study_topics: db.study_topics.filter((t) => t.chapter_id !== id),
+    });
+  } else if (type === "study_topic") {
+    writeDb({
+      ...db,
+      study_topics: db.study_topics.filter((t) => t.id !== id),
+    });
+  } else if (type === "calendar_event") {
+    writeDb({
+      ...db,
+      calendar_events: db.calendar_events.filter((e) => e.id !== id),
+    });
   } else {
     writeDb({ ...db, notes: db.notes.filter((n) => n.id !== id) });
   }

@@ -9,14 +9,14 @@ import {
 describe("auth validation schemas", () => {
   it("validates login credentials", () => {
     expect(
-      loginSchema.safeParse({ email: "user@example.com", password: "secret" })
+      loginSchema.safeParse({ email: "user@example.com", password: "secret12" })
         .success
     ).toBe(true);
     expect(
-      loginSchema.safeParse({ email: "bad-email", password: "secret" }).success
+      loginSchema.safeParse({ email: "bad-email", password: "secret12" }).success
     ).toBe(false);
     expect(
-      loginSchema.safeParse({ email: "user@example.com", password: "123" })
+      loginSchema.safeParse({ email: "user@example.com", password: "secret" })
         .success
     ).toBe(false);
   });

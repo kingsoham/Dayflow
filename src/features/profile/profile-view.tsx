@@ -39,6 +39,8 @@ import {
   type UserProfile,
   type UserRole,
 } from "@/lib/storage/profile-store";
+import { clearAllUserLocalCaches } from "@/components/cloud-sync-provider";
+import { readAppSettings } from "@/lib/storage/settings-store";
 import { signOut, useSession } from "@/lib/auth-client";
 import { cn, safeExternalUrl, toLocalIsoDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -171,9 +173,11 @@ export function ProfileView() {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        saveProfile({ avatarDataUrl: reader.result });
-        setDraft((prev) => ({ ...(hasEdits ? prev : profile), avatarDataUrl: reader.result as string }));
-        toast.success("Profile photo updated");
+        const saved = saveProfile({ avatarDataUrl: reader.result });
+        if (saved.avatarDataUrl === reader.result) {
+          setDraft((prev) => ({ ...(hasEdits ? prev : profile), avatarDataUrl: reader.result as string }));
+          toast.success("Profile photo updated");
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -232,9 +236,13 @@ export function ProfileView() {
 
   function handleExportJson() {
     const data = readDb();
-    const blob = new Blob([JSON.stringify({ profile, workspace: data }, null, 2)], {
-      type: "application/json",
-    });
+    const appSettings = readAppSettings();
+    const blob = new Blob(
+      [JSON.stringify({ profile, settings: appSettings, workspace: data }, null, 2)],
+      {
+        type: "application/json",
+      }
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -251,9 +259,10 @@ export function ProfileView() {
   async function handleSignOut() {
     try {
       await signOut();
+      clearAllUserLocalCaches();
       toast.success("Signed out");
     } catch {
-      // Redirect to login cleanly.
+      clearAllUserLocalCaches();
     }
     router.push("/login");
     router.refresh();
@@ -481,7 +490,7 @@ export function ProfileView() {
                 id="displayName"
                 value={viewProfile.displayName}
                 onChange={(e) => updateDraft({ displayName: e.target.value })}
-                placeholder="Soham"
+                placeholder="Your name"
               />
             </div>
 
@@ -493,7 +502,7 @@ export function ProfileView() {
                 id="username"
                 value={viewProfile.username}
                 onChange={(e) => updateDraft({ username: e.target.value })}
-                placeholder="@soham"
+                placeholder="@username"
               />
             </div>
 
@@ -504,10 +513,18 @@ export function ProfileView() {
               <Input
                 id="email"
                 type="email"
-                value={viewProfile.email}
+                value={session?.user?.email || viewProfile.email}
+                readOnly
+                disabled={Boolean(session?.user?.email)}
                 onChange={(e) => updateDraft({ email: e.target.value })}
                 placeholder="you@example.com"
+                className={session?.user?.email ? "bg-surface-muted/50 text-muted-foreground" : undefined}
               />
+              {session?.user?.email && (
+                <p className="text-[11px] text-muted-foreground">
+                  Managed by your sign-in account. Contact support to change login email.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">

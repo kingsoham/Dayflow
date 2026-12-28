@@ -6,5 +6,5 @@ export default async function NoteDetailPage({
   params: Promise<{ noteId: string }>;
 }) {
   const { noteId } = await params;
-  return <NoteEditorView noteId={noteId} />;
+  return <NoteEditorView key={noteId} noteId={noteId} />;
 }

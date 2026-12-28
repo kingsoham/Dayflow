@@ -118,18 +118,21 @@ export function SettingsView() {
   useEffect(() => {
     if (!cloudConfigured) return;
     let active = true;
-    fetch("/api/storage-usage")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: QuotaUsage | null) => {
-        if (active && json && typeof json.usedBytes === "number") {
-          setCloudQuota(json);
-        }
-      })
-      .catch(() => {
-        // Fallback to local estimate if offline.
-      });
+    const timer = setTimeout(() => {
+      fetch("/api/storage-usage", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json: QuotaUsage | null) => {
+          if (active && json && typeof json.usedBytes === "number") {
+            setCloudQuota(json);
+          }
+        })
+        .catch(() => {
+          // Fallback to local estimate if offline.
+        });
+    }, 600);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [cloudConfigured, localDb]);
 
@@ -151,7 +154,9 @@ export function SettingsView() {
     label: string
   ) {
     saveProfile({ [key]: value });
-    toast.success(label);
+    if (settings.completionToasts) {
+      toast.success(label);
+    }
   }
 
   function updateSetting<K extends keyof typeof settings>(
@@ -307,11 +312,11 @@ export function SettingsView() {
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                disabled={profile.dailyTaskGoal >= 20}
+                disabled={profile.dailyTaskGoal >= 50}
                 onClick={() =>
                   updateProfileField(
                     "dailyTaskGoal",
-                    Math.min(20, profile.dailyTaskGoal + 1),
+                    Math.min(50, profile.dailyTaskGoal + 1),
                     "Daily target updated"
                   )
                 }

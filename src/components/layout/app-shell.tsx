@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -27,8 +28,12 @@ import {
 import { cn, toLocalIsoDate } from "@/lib/utils";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import { getInitials, useUserProfile } from "@/lib/storage/profile-store";
+import { useAppSettings } from "@/lib/storage/settings-store";
 import { signOut } from "@/lib/auth-client";
-import { CloudSyncProvider } from "@/components/cloud-sync-provider";
+import {
+  CloudSyncProvider,
+  clearAllUserLocalCaches,
+} from "@/components/cloud-sync-provider";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,16 +73,70 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [bellOpen, setBellOpen] = useState(false);
   const localDb = useLocalDb();
   const profile = useUserProfile();
+  const settings = useAppSettings();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setBellOpen(false);
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const liveAlerts = (() => {
-    const today = toLocalIsoDate();
+    const today = toLocalIsoDate(new Date(), profile.timezone);
     const overdue = localDb.tasks
       .filter((t) => !t.deleted_at && t.status !== "completed" && t.due_date && t.due_date < today)
       .map((t) => ({ id: `ov-${t.id}`, title: t.title, badge: "Overdue", href: "/tasks" }));
+
+    const windowDays =
+      settings.dueReminderWindow === "same_day"
+        ? 0
+        : settings.dueReminderWindow === "3d"
+          ? 3
+          : 1;
+    const dueCutoffDate = new Date(`${today}T00:00:00`);
+    dueCutoffDate.setDate(dueCutoffDate.getDate() + windowDays);
+    const dueCutoffIso = toLocalIsoDate(dueCutoffDate);
+    const dueSoon = localDb.tasks
+      .filter(
+        (t) =>
+          !t.deleted_at &&
+          t.status !== "completed" &&
+          t.due_date &&
+          t.due_date >= today &&
+          t.due_date <= dueCutoffIso
+      )
+      .map((t) => ({
+        id: `due-${t.id}`,
+        title: t.title,
+        badge: t.due_date === today ? "Due today" : "Due soon",
+        href: "/tasks",
+      }));
+
+    const activeSubjectIds = new Set(
+      localDb.subjects.filter((s) => !s.deleted_at).map((s) => s.id)
+    );
+    const activeChapterIds = new Set(
+      localDb.chapters
+        .filter((c) => !c.deleted_at && activeSubjectIds.has(c.subject_id))
+        .map((c) => c.id)
+    );
     const rev = localDb.study_topics
-      .filter((tp) => !tp.deleted_at && tp.status === "revision_pending")
+      .filter(
+        (tp) =>
+          !tp.deleted_at &&
+          activeChapterIds.has(tp.chapter_id) &&
+          tp.status === "revision_pending"
+      )
       .map((tp) => ({ id: `rev-${tp.id}`, title: tp.title, badge: "Revision", href: "/studies" }));
-    return [...overdue, ...rev].slice(0, 6);
+    return [...overdue, ...dueSoon, ...rev].slice(0, 6);
   })();
 
   const mounted = useSyncExternalStore(
@@ -107,9 +166,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     setUserMenuOpen(false);
     try {
       await signOut();
+      clearAllUserLocalCaches();
       toast.success("Signed out");
     } catch {
-      // Redirect to login even if session was already cleared.
+      clearAllUserLocalCaches();
     }
     router.push("/login");
     router.refresh();
@@ -383,11 +443,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Notifications"
-                    onClick={() => setBellOpen((prev) => !prev)}
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setBellOpen((prev) => !prev);
+                    }}
                     className="relative"
                   >
                     <Bell className="h-4 w-4 text-muted-foreground" />
-                    {liveAlerts.length > 0 && (
+                    {settings.showOverdueDot && liveAlerts.length > 0 && (
                       <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />
                     )}
                   </Button>

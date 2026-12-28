@@ -24,9 +24,11 @@ import {
   createSubject,
   logStudySession,
   softDeleteChapter,
+  softDeleteStudyTopic,
   softDeleteSubject,
   updateStudyTopic,
 } from "@/lib/storage/local-store";
+import { notifySuccess } from "@/lib/storage/settings-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import {
   STUDY_STATUSES,
@@ -69,17 +71,36 @@ export function StudiesView() {
   const [newQuestion, setNewQuestion] = useState("");
   const [newLink, setNewLink] = useState("");
 
-  // Focus / Study Timer
+  // Focus / Study Timer (wall-clock anchored so background tabs never drift)
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
 
   const selectedTopic: StudyTopicRecord | null =
     db.study_topics.find((t) => t.id === selectedTopicId && !t.deleted_at) ?? null;
 
+  function handleSelectTopic(id: string | null) {
+    setSelectedTopicId(id);
+    setNewQuestion("");
+    setNewLink("");
+  }
+
+  useEffect(() => {
+    if (!selectedTopicId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleSelectTopic(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTopicId]);
+
   useEffect(() => {
     if (!timerRunning) return;
-    const id = setInterval(() => setTimerSeconds((s) => s + 1), 1000);
+    const startedAt = Date.now() - timerSeconds * 1000;
+    const id = setInterval(() => {
+      setTimerSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
     return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerRunning]);
 
   const subjects = useMemo(
@@ -87,9 +108,27 @@ export function StudiesView() {
     [db.subjects]
   );
 
+  const activeSubjectIds = useMemo(
+    () => new Set(subjects.map((s) => s.id)),
+    [subjects]
+  );
+
+  const activeChapterIds = useMemo(
+    () =>
+      new Set(
+        db.chapters
+          .filter((c) => !c.deleted_at && activeSubjectIds.has(c.subject_id))
+          .map((c) => c.id)
+      ),
+    [db.chapters, activeSubjectIds]
+  );
+
   const activeTopics = useMemo(
-    () => db.study_topics.filter((t) => !t.deleted_at),
-    [db.study_topics]
+    () =>
+      db.study_topics.filter(
+        (t) => !t.deleted_at && activeChapterIds.has(t.chapter_id)
+      ),
+    [db.study_topics, activeChapterIds]
   );
 
   const selectedSubject =
@@ -123,8 +162,12 @@ export function StudiesView() {
   const overallTopicPct = calculateStudyProgress(activeTopics);
 
   function formatTimer(sec: number) {
-    const m = Math.floor(sec / 60);
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
     const s = sec % 60;
+    if (h > 0) {
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
@@ -804,7 +847,7 @@ export function StudiesView() {
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedTopicId(null);
+            if (e.target === e.currentTarget) handleSelectTopic(null);
           }}
         >
           <div className="flex h-full w-full max-w-md flex-col border-l border-border bg-surface-elevated shadow-[var(--shadow-popover)]">
@@ -812,14 +855,29 @@ export function StudiesView() {
               <span className="text-xs font-semibold text-foreground">
                 Topic Details
               </span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setSelectedTopicId(null)}
-                aria-label="Close topic details"
-              >
-                <X className="h-4 w-4" />
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => {
+                    softDeleteStudyTopic(selectedTopic.id);
+                    setSelectedTopicId(null);
+                    notifySuccess("Topic moved to Trash");
+                  }}
+                  aria-label="Delete topic"
+                  className="text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => handleSelectTopic(null)}
+                  aria-label="Close topic details"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto p-5">

@@ -6,6 +6,8 @@ import { BrandMark } from "@/components/shared/brand-mark";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How OMG India handles, stores, uses, and protects your data in DAYFLOW.",
+  alternates: { canonical: "/privacy" },
+  openGraph: { url: "/privacy", title: "Privacy Policy · DAYFLOW" },
 };
 
 export default function PrivacyPolicyPage() {
@@ -13,11 +15,12 @@ export default function PrivacyPolicyPage() {
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         <div className="mb-8 flex items-center justify-between border-b border-border pb-5">
-          <Link href="/dashboard">
+          <Link href="/dashboard" prefetch={false}>
             <BrandMark />
           </Link>
           <Link
             href="/dashboard"
+            prefetch={false}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -68,7 +71,7 @@ export default function PrivacyPolicyPage() {
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 <strong>Account details (cloud mode):</strong> name, email
-                address, and encrypted password handled by Better Auth in Neon
+                address, and hashed password handled by Better Auth in Neon
                 PostgreSQL, used strictly to sign you in and isolate your workspace.
               </li>
               <li>
@@ -91,18 +94,20 @@ export default function PrivacyPolicyPage() {
             </h2>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <strong>Local browser mode (default):</strong> Everything stays solely
-                in your browser&apos;s{" "}
-                <code className="font-mono text-xs">localStorage</code> on your device
-                until you delete items or clear site storage in your browser. Nothing
-                is sent to a DAYFLOW server.
+                <strong>Cloud storage (production):</strong> When cloud
+                authentication is enabled (such as on{" "}
+                <code className="font-mono text-xs">dayflow.cc.cd</code>), data is
+                stored in serverless PostgreSQL hosted by Neon with per-user isolation
+                on every server query and cached temporarily in your browser for fast
+                loading. Records are kept until you delete them or ask us to close
+                your account.
               </li>
               <li>
-                <strong>Cloud mode (when signed in):</strong> Data is stored in
-                serverless PostgreSQL hosted by Neon with strict per-user isolation on
-                every server query so each signed-in user can access only their own
-                records. Records are kept until you delete them or ask us to close
-                your account.
+                <strong>Local-only fallback (self-hosted without a database):</strong>{" "}
+                If deployed without a database URL, workspace data stays solely in
+                your browser&apos;s{" "}
+                <code className="font-mono text-xs">localStorage</code> on your device
+                until you delete items or clear site storage.
               </li>
             </ul>
           </section>

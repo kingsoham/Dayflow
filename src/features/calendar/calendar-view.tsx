@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -23,9 +23,11 @@ import {
   type CalendarCategory,
 } from "@/lib/storage/types";
 import type { ParsedCalendarHoliday } from "@/lib/calendar/ics-parser";
+import { notifySuccess, useAppSettings } from "@/lib/storage/settings-store";
 import {
   cn,
   formatShortDate,
+  formatTimeDisplay,
   safeExternalUrl,
   toLocalIsoDate,
 } from "@/lib/utils";
@@ -74,17 +76,31 @@ function toIsoDate(y: number, m: number, d: number) {
 
 export function CalendarView() {
   const db = useLocalDb();
+  const settings = useAppSettings();
   const todayStr = useMemo(() => toLocalIsoDate(), []);
 
   const [cursor, setCursor] = useState(() => new Date());
   const [view, setView] = useState<ViewMode>("month");
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
-  // Country holiday sync state
-  const [country, setCountry] = useState<string>(() => {
-    if (typeof window === "undefined") return "IN";
-    return window.localStorage.getItem(COUNTRY_STORAGE_KEY) || "IN";
-  });
+  // Country holiday sync state (hydrated via useSyncExternalStore to avoid SSR mismatch)
+  const storedCountry = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      return () => window.removeEventListener("storage", onStoreChange);
+    },
+    () => {
+      try {
+        return window.localStorage.getItem(COUNTRY_STORAGE_KEY) || "IN";
+      } catch {
+        return "IN";
+      }
+    },
+    () => "IN"
+  );
+  const [countryOverride, setCountryOverride] = useState<string | null>(null);
+  const country = countryOverride ?? storedCountry;
+  const setCountry = (next: string) => setCountryOverride(next);
   const [showHolidays, setShowHolidays] = useState(true);
   const [holidays, setHolidays] = useState<ParsedCalendarHoliday[]>([]);
   const [holidaySource, setHolidaySource] = useState<string>("");
@@ -311,7 +327,12 @@ export function CalendarView() {
   const monthHolidayCount = monthItems.filter((i) => i.source === "holiday").length;
   const monthEventCount = monthItems.length - monthHolidayCount;
 
-  const firstDay = new Date(year, month, 1).getDay();
+  const weekStartsMonday = settings.weekStartsOn === "monday";
+  const orderedWeekdays = weekStartsMonday
+    ? [...WEEKDAYS.slice(1), WEEKDAYS[0]]
+    : WEEKDAYS;
+  const rawFirstDay = new Date(year, month, 1).getDay();
+  const firstDay = weekStartsMonday ? (rawFirstDay + 6) % 7 : rawFirstDay;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const monthLabel = new Intl.DateTimeFormat("en-US", {
     month: "long",
@@ -320,14 +341,31 @@ export function CalendarView() {
 
   const weekDays = useMemo(() => {
     const base = new Date(`${selectedDate}T00:00:00`);
-    const sunday = new Date(base);
-    sunday.setDate(base.getDate() - base.getDay());
+    const weekStart = new Date(base);
+    const offset = weekStartsMonday ? (base.getDay() + 6) % 7 : base.getDay();
+    weekStart.setDate(base.getDate() - offset);
     return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(sunday);
-      d.setDate(sunday.getDate() + i);
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + i);
       return toIsoDate(d.getFullYear(), d.getMonth(), d.getDate());
     });
-  }, [selectedDate]);
+  }, [selectedDate, weekStartsMonday]);
+
+  function stepPeriod(dir: -1 | 1) {
+    if (view === "week") {
+      const d = new Date(`${selectedDate}T00:00:00`);
+      d.setDate(d.getDate() + dir * 7);
+      setSelectedDate(toIsoDate(d.getFullYear(), d.getMonth(), d.getDate()));
+      setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+    } else if (view === "day") {
+      const d = new Date(`${selectedDate}T00:00:00`);
+      d.setDate(d.getDate() + dir);
+      setSelectedDate(toIsoDate(d.getFullYear(), d.getMonth(), d.getDate()));
+      setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+    } else {
+      setCursor(new Date(year, month + dir, 1));
+    }
+  }
 
   function openCreate(dateStr: string) {
     setSelectedDate(dateStr);
@@ -337,7 +375,14 @@ export function CalendarView() {
 
   function handleAddEvent(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !date) return;
+    if (!title.trim()) {
+      toast.error("Please enter an event title.");
+      return;
+    }
+    if (!date) {
+      toast.error("Please select a date.");
+      return;
+    }
     createCalendarEvent({
       title,
       description,
@@ -559,16 +604,16 @@ export function CalendarView() {
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={() => setCursor(new Date(year, month - 1, 1))}
-              aria-label="Previous month"
+              onClick={() => stepPeriod(-1)}
+              aria-label={`Previous ${view === "week" ? "week" : view === "day" ? "day" : "month"}`}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={() => setCursor(new Date(year, month + 1, 1))}
-              aria-label="Next month"
+              onClick={() => stepPeriod(1)}
+              aria-label={`Next ${view === "week" ? "week" : view === "day" ? "day" : "month"}`}
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -605,7 +650,7 @@ export function CalendarView() {
         {view === "month" && (
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
             <div className="grid grid-cols-7 border-b border-border bg-surface-muted/40 text-center text-[11px] font-medium text-muted-foreground">
-              {WEEKDAYS.map((d) => (
+              {orderedWeekdays.map((d) => (
                 <div key={d} className="py-2">
                   {d}
                 </div>
@@ -623,7 +668,7 @@ export function CalendarView() {
                 const items = visibleItems.filter((it) => it.date === iso);
                 const isToday = iso === todayStr;
                 const isSelected = iso === selectedDate;
-                const dayOfWeek = (firstDay + day - 1) % 7;
+                const dayOfWeek = new Date(year, month, day).getDay();
                 const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
                 return (
@@ -835,7 +880,7 @@ export function CalendarView() {
                             </span>
                             {it.time && (
                               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                                {it.time}
+                                {formatTimeDisplay(it.time, settings.timeFormat)}
                               </span>
                             )}
                           </div>
@@ -894,7 +939,9 @@ export function CalendarView() {
                     day: "numeric",
                     year: "numeric",
                   }).format(new Date(`${detailItem.date}T00:00:00`))}
-                  {detailItem.time ? ` · ${detailItem.time}` : " · All day"}
+                  {detailItem.time
+                    ? ` · ${formatTimeDisplay(detailItem.time, settings.timeFormat)}`
+                    : " · All day"}
                 </p>
               </div>
 
@@ -939,7 +986,7 @@ export function CalendarView() {
                       onClick={() => {
                         softDeleteCalendarEvent(detailItem.id);
                         setDetailItem(null);
-                        toast.success("Event removed");
+                        notifySuccess("Event moved to Trash");
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

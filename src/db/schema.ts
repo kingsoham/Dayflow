@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -72,14 +73,18 @@ export const account = pgTable(
   (table) => [index("account_user_id_idx").on(table.userId)]
 );
 
-export const verification = pgTable("verification", {
-  id: text("id").primaryKey(),
-  identifier: text("identifier").notNull(),
-  value: text("value").notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
-});
+export const verification = pgTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [index("verification_identifier_idx").on(table.identifier)]
+);
 
 // ============================================================================
 // DAYFLOW Profile & App Preferences (1:1 per user)
@@ -127,7 +132,7 @@ export const userSettings = pgTable("user_settings", {
 export const folders = pgTable(
   "folders",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -140,13 +145,16 @@ export const folders = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("folders_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("folders_user_id_idx").on(table.userId),
+  ]
 );
 
 export const projects = pgTable(
   "projects",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -173,13 +181,16 @@ export const projects = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("projects_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("projects_user_id_idx").on(table.userId),
+  ]
 );
 
 export const tasks = pgTable(
   "tasks",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -188,7 +199,7 @@ export const tasks = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     notes: text("notes").notNull().default(""),
-    category: text("category").notNull().default("general"),
+    category: text("category").notNull().default(""),
     dueDate: text("due_date"),
     priority: text("priority").notNull().default("medium"),
     status: text("status").notNull().default("not_started"),
@@ -200,6 +211,7 @@ export const tasks = pgTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
     index("tasks_user_id_idx").on(table.userId),
     index("tasks_user_status_idx").on(table.userId, table.status),
   ]
@@ -208,7 +220,7 @@ export const tasks = pgTable(
 export const inboxItems = pgTable(
   "inbox_items",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -224,13 +236,16 @@ export const inboxItems = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("inbox_items_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("inbox_items_user_id_idx").on(table.userId),
+  ]
 );
 
 export const notes = pgTable(
   "notes",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -248,13 +263,16 @@ export const notes = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("notes_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("notes_user_id_idx").on(table.userId),
+  ]
 );
 
 export const subjects = pgTable(
   "subjects",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -267,13 +285,16 @@ export const subjects = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("subjects_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("subjects_user_id_idx").on(table.userId),
+  ]
 );
 
 export const chapters = pgTable(
   "chapters",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -284,13 +305,16 @@ export const chapters = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("chapters_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("chapters_user_id_idx").on(table.userId),
+  ]
 );
 
 export const studyTopics = pgTable(
   "study_topics",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -316,13 +340,16 @@ export const studyTopics = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("study_topics_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("study_topics_user_id_idx").on(table.userId),
+  ]
 );
 
 export const studySessions = pgTable(
   "study_sessions",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -331,13 +358,16 @@ export const studySessions = pgTable(
     notes: text("notes").notNull().default(""),
     createdAt: text("created_at").notNull(),
   },
-  (table) => [index("study_sessions_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("study_sessions_user_id_idx").on(table.userId),
+  ]
 );
 
 export const calendarEvents = pgTable(
   "calendar_events",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -355,13 +385,16 @@ export const calendarEvents = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("calendar_events_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("calendar_events_user_id_idx").on(table.userId),
+  ]
 );
 
 export const goals = pgTable(
   "goals",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -376,13 +409,16 @@ export const goals = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("goals_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("goals_user_id_idx").on(table.userId),
+  ]
 );
 
 export const habits = pgTable(
   "habits",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -394,13 +430,16 @@ export const habits = pgTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("habits_user_id_idx").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("habits_user_id_idx").on(table.userId),
+  ]
 );
 
 export const habitLogs = pgTable(
   "habit_logs",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -409,6 +448,7 @@ export const habitLogs = pgTable(
     completed: boolean("completed").notNull().default(true),
   },
   (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
     index("habit_logs_user_id_idx").on(table.userId),
     uniqueIndex("habit_logs_user_habit_date_idx").on(
       table.userId,

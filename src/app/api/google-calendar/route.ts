@@ -18,9 +18,6 @@ interface GoogleCalendarApiEvent {
 }
 
 export async function GET(request: NextRequest) {
-  const rl = checkRateLimit(`gcal:${getClientIp(request)}`, 30, 60_000);
-  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
-
   const apiKey = process.env.GOOGLE_CALENDAR_API_KEY;
   const calendarId = process.env.GOOGLE_CALENDAR_ID;
 
@@ -31,13 +28,24 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Require an authenticated session before exposing a configured personal calendar.
-  if (isDatabaseConfigured()) {
+  // Strictly require configured auth + valid session before exposing a calendar.
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let userId: string;
+  try {
     const session = await getAuth().api.getSession({ headers: await headers() });
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    userId = session.user.id;
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const rl = checkRateLimit(`gcal:${userId}:${getClientIp(request)}`, 30, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
 
   const { searchParams } = new URL(request.url);
   const rawYear = Number(searchParams.get("year") ?? new Date().getFullYear());
@@ -46,16 +54,21 @@ export async function GET(request: NextRequest) {
       ? rawYear
       : new Date().getFullYear();
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    const timeMin = encodeURIComponent(`${year}-01-01T00:00:00Z`);
-    const timeMax = encodeURIComponent(`${year}-12-31T23:59:59Z`);
+    const timeMin = encodeURIComponent(`${year - 1}-12-31T00:00:00Z`);
+    const timeMax = encodeURIComponent(`${year + 1}-01-01T23:59:59Z`);
     const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
       calendarId
     )}/events?key=${encodeURIComponent(
       apiKey
     )}&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}&maxResults=250`;
 
-    const res = await fetch(url, { next: { revalidate: 300 } });
+    const res = await fetch(url, {
+      signal: controller.signal,
+      next: { revalidate: 300 },
+    });
     if (!res.ok) {
       return NextResponse.json(
         { configured: true, events: [], error: "Google Calendar API request failed." },
@@ -88,5 +101,7 @@ export async function GET(request: NextRequest) {
       { configured: true, events: [], error: "Unable to reach Google Calendar API." },
       { status: 502 }
     );
+  } finally {
+    clearTimeout(timeout);
   }
 }

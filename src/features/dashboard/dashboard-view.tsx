@@ -85,22 +85,32 @@ export function DashboardView() {
 
   const greeting = useSyncExternalStore(
     () => () => {},
-    () => getGreeting(),
+    () => getGreeting(new Date(), profile.timezone),
     () => "Welcome back"
   );
 
   const formattedDate = useSyncExternalStore(
     () => () => {},
-    () =>
-      new Intl.DateTimeFormat("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      }).format(new Date()),
+    () => {
+      try {
+        return new Intl.DateTimeFormat("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          timeZone: profile.timezone || undefined,
+        }).format(new Date());
+      } catch {
+        return new Intl.DateTimeFormat("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        }).format(new Date());
+      }
+    },
     () => ""
   );
 
-  const today = useMemo(() => toLocalIsoDate(), []);
+  const today = useMemo(() => toLocalIsoDate(new Date(), profile.timezone), [profile.timezone]);
 
   // Build unified view model (auto-synced to Neon PostgreSQL when signed in)
   const vm = useMemo(() => {
@@ -182,7 +192,7 @@ export function DashboardView() {
           href: `/projects/${p.id}`,
         })),
       ...localDb.calendar_events
-        .filter((e) => !e.deleted_at && e.event_date >= today)
+        .filter((e) => !e.deleted_at && e.event_date >= today && e.event_date <= in14Str)
         .map((e) => ({
           id: `ev-${e.id}`,
           title: e.title,
@@ -203,14 +213,54 @@ export function DashboardView() {
         href: "/tasks",
       }));
 
+    const windowDays =
+      settings.dueReminderWindow === "same_day"
+        ? 0
+        : settings.dueReminderWindow === "3d"
+          ? 3
+          : 1;
+    const dueCutoffDate = new Date(`${today}T00:00:00`);
+    dueCutoffDate.setDate(dueCutoffDate.getDate() + windowDays);
+    const dueCutoffIso = toLocalIsoDate(dueCutoffDate);
+    const dueSoonAlerts = allTasks
+      .filter(
+        (t) =>
+          t.status !== "completed" &&
+          t.due_date &&
+          t.due_date >= today &&
+          t.due_date <= dueCutoffIso
+      )
+      .map((t) => ({
+        id: `due-${t.id}`,
+        title: t.title,
+        badge: t.due_date === today ? "Due today" : "Due soon",
+        href: "/tasks",
+      }));
+
+    const activeSubjectIds = new Set(
+      localDb.subjects.filter((s) => !s.deleted_at).map((s) => s.id)
+    );
+    const activeChapterIds = new Set(
+      localDb.chapters
+        .filter((c) => !c.deleted_at && activeSubjectIds.has(c.subject_id))
+        .map((c) => c.id)
+    );
+
     const revisionAlerts = localDb.study_topics
-      .filter((tp) => !tp.deleted_at && tp.status === "revision_pending")
+      .filter(
+        (tp) =>
+          !tp.deleted_at &&
+          activeChapterIds.has(tp.chapter_id) &&
+          tp.status === "revision_pending"
+      )
       .map((tp) => ({
         id: `rev-${tp.id}`,
         title: tp.title,
         badge: "Revision",
         href: "/studies",
       }));
+
+    const allAlerts = [...overdueAlerts, ...dueSoonAlerts, ...revisionAlerts];
 
     return {
       tasksTotal: allTasks.length,
@@ -219,6 +269,7 @@ export function DashboardView() {
       tasksOverdue: overdueAlerts.length,
       projectsActive: activeProjectsList.length,
       todayTasks: sortedFocus,
+      todayTotalCount: focusCandidates.length,
       todayCompletedCount: focusCandidates.filter((t) => t.status === "completed").length,
       activeProjects: activeProjectsList.slice(0, 3).map((p) => ({
         id: p.id,
@@ -229,9 +280,10 @@ export function DashboardView() {
         deadline: p.deadline,
       })),
       upcoming: upcomingItems,
-      alerts: [...overdueAlerts, ...revisionAlerts].slice(0, 6),
+      alerts: allAlerts.slice(0, 6),
+      totalAlertsCount: allAlerts.length,
     };
-  }, [localDb, today]);
+  }, [localDb, today, settings.dueReminderWindow]);
 
   // Compact 7-day weekly overview
   const weekly = useMemo(() => {
@@ -261,8 +313,8 @@ export function DashboardView() {
     };
   }, [localDb.tasks, today, vm.tasksPending]);
 
-  const focusTotal = vm.todayTasks.length;
-  const focusDone = vm.todayTasks.filter((t) => t.status === "completed").length;
+  const focusTotal = vm.todayTotalCount;
+  const focusDone = vm.todayCompletedCount;
   const focusPct = focusTotal > 0 ? Math.round((focusDone / focusTotal) * 100) : 0;
 
   function handleToggleTask(row: FocusTaskRow) {
@@ -475,6 +527,7 @@ export function DashboardView() {
                   <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
                     <span className="hidden sm:inline tabular-nums">
                       {focusDone}/{focusTotal}
+                      {profile.dailyTaskGoal > 0 && ` · Goal ${profile.dailyTaskGoal}`}
                     </span>
                     <span className="w-16">
                       <ProgressBar
@@ -740,40 +793,42 @@ export function DashboardView() {
             </div>
 
             <div className="h-24 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weekly.days} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "var(--surface-muted)", opacity: 0.7 }}
-                    contentStyle={{
-                      backgroundColor: "var(--surface-elevated)",
-                      borderColor: "var(--border)",
-                      borderRadius: "8px",
-                      fontSize: "11px",
-                      color: "var(--foreground)",
-                      padding: "4px 8px",
-                    }}
+              {mounted && (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekly.days} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: "var(--surface-muted)", opacity: 0.7 }}
+                      contentStyle={{
+                        backgroundColor: "var(--surface-elevated)",
+                        borderColor: "var(--border)",
+                        borderRadius: "8px",
+                        fontSize: "11px",
+                        color: "var(--foreground)",
+                        padding: "4px 8px",
+                      }}
                     itemStyle={{ color: "var(--foreground)" }}
                     formatter={(value) => [`${String(value)} tasks`, "Completed"]}
                     labelFormatter={(_, payload) =>
                       String(payload?.[0]?.payload?.dayName ?? "")
                     }
                   />
-                  <Bar dataKey="count" radius={[3, 3, 0, 0]} maxBarSize={20}>
-                    {weekly.days.map((entry) => (
-                      <Cell
-                        key={entry.iso}
-                        fill={entry.isToday ? "var(--accent)" : "var(--border-strong)"}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                    <Bar dataKey="count" radius={[3, 3, 0, 0]} maxBarSize={20}>
+                      {weekly.days.map((entry) => (
+                        <Cell
+                          key={entry.iso}
+                          fill={entry.isToday ? "var(--accent)" : "var(--border-strong)"}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </section>
         </div>

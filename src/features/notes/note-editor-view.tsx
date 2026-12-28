@@ -23,6 +23,7 @@ import {
   softDeleteNote,
   updateNote,
 } from "@/lib/storage/local-store";
+import { notifySuccess } from "@/lib/storage/settings-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import {
   NOTE_COLOR_CLASSES,
@@ -34,14 +35,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 
+// Swatch dots accurately reflect NOTE_COLOR_CLASSES background tokens.
 const COLOR_SWATCHES: Array<{ id: NoteColor; dot: string; label: string }> = [
   { id: "default", dot: "bg-surface border-border-strong", label: "Default" },
-  { id: "mint", dot: "bg-emerald-300 border-emerald-400", label: "Mint" },
-  { id: "sky", dot: "bg-sky-300 border-sky-400", label: "Sky" },
-  { id: "amber", dot: "bg-amber-300 border-amber-400", label: "Amber" },
-  { id: "rose", dot: "bg-rose-300 border-rose-400", label: "Rose" },
-  { id: "lavender", dot: "bg-violet-300 border-violet-400", label: "Lavender" },
-  { id: "slate", dot: "bg-slate-300 border-slate-400", label: "Slate" },
+  { id: "mint", dot: "bg-teal-100 border-teal-300 dark:bg-teal-900 dark:border-teal-700", label: "Mint" },
+  { id: "sky", dot: "bg-zinc-200 border-zinc-400 dark:bg-zinc-700 dark:border-zinc-500", label: "Zinc" },
+  { id: "amber", dot: "bg-amber-100 border-amber-300 dark:bg-amber-900 dark:border-amber-700", label: "Amber" },
+  { id: "rose", dot: "bg-red-100 border-red-300 dark:bg-red-900 dark:border-red-700", label: "Rose" },
+  { id: "lavender", dot: "bg-stone-200 border-stone-400 dark:bg-stone-700 dark:border-stone-500", label: "Stone" },
+  { id: "slate", dot: "bg-neutral-200 border-neutral-400 dark:bg-neutral-800 dark:border-neutral-600", label: "Neutral" },
 ];
 
 export function NoteEditorView({ noteId }: { noteId: string }) {
@@ -56,49 +58,81 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
   );
   const [newCheckItem, setNewCheckItem] = useState("");
   const [saveState, setSaveState] = useState<
-    "saved" | "saving" | "conflict"
+    "saved" | "saving" | "conflict" | "error"
   >("saved");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const hydratedIdRef = useRef<string | null>(note ? note.id : null);
   const versionRef = useRef<number>(note?.version ?? 1);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{
+    title: string;
+    content: string;
+    checklist: NoteChecklistItem[];
+  } | null>(null);
 
+  // Hydrate editor fields once when note data arrives from localStorage / cloud sync.
   useEffect(() => {
     if (!note) return;
     if (hydratedIdRef.current !== note.id) {
       hydratedIdRef.current = note.id;
       versionRef.current = note.version;
+      pendingDraftRef.current = null;
+      setTitle(note.title);
+      setContent(note.content);
+      setChecklist(note.checklist);
+      setSaveState("saved");
     }
   }, [note]);
+
+  function flushPendingSave() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const draft = pendingDraftRef.current;
+    if (!draft || hydratedIdRef.current !== noteId) return;
+    pendingDraftRef.current = null;
+    const res = updateNote(noteId, draft, versionRef.current);
+    if (res.ok) {
+      versionRef.current = res.note.version;
+      setSaveState("saved");
+    } else if (res.conflict) {
+      setSaveState("conflict");
+    } else {
+      setSaveState("error");
+    }
+  }
 
   function scheduleSave(
     nextTitle: string,
     nextContent: string,
     nextChecklist: NoteChecklistItem[]
   ) {
+    // Only allow saves after initial note data has hydrated to avoid blank overwrites.
+    if (hydratedIdRef.current !== noteId) return;
+    pendingDraftRef.current = {
+      title: nextTitle,
+      content: nextContent,
+      checklist: nextChecklist,
+    };
     setSaveState("saving");
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      const res = updateNote(
-        noteId,
-        { title: nextTitle, content: nextContent, checklist: nextChecklist },
-        versionRef.current
-      );
-      if (res.ok) {
-        versionRef.current = res.note.version;
-        setSaveState("saved");
-      } else if (res.conflict) {
-        setSaveState("conflict");
-      }
-    }, 500);
+      flushPendingSave();
+    }, 450);
   }
 
+  // Flush unsaved edits on unmount or page hide so quick navigation never loses work.
   useEffect(() => {
+    const onHide = () => flushPendingSave();
+    window.addEventListener("pagehide", onHide);
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      window.removeEventListener("pagehide", onHide);
+      flushPendingSave();
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId]);
 
   if (!note) {
     return (
@@ -117,6 +151,27 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
     );
   }
 
+  function handleMetaUpdate(
+    patch: { is_pinned?: boolean; is_archived?: boolean; color?: NoteColor },
+    toastMsg?: string
+  ) {
+    if (!note) return;
+    if (saveState === "conflict") {
+      toast.error("Resolve the edit conflict before changing note settings.");
+      return;
+    }
+    flushPendingSave();
+    const res = updateNote(note.id, patch, versionRef.current);
+    if (res.ok) {
+      versionRef.current = res.note.version;
+      if (toastMsg) notifySuccess(toastMsg);
+    } else if (res.conflict) {
+      setSaveState("conflict");
+    } else {
+      setSaveState("error");
+    }
+  }
+
   function handleAddChecklist(e: React.FormEvent) {
     e.preventDefault();
     if (!newCheckItem.trim()) return;
@@ -130,8 +185,13 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
   }
 
   function handleDelete() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pendingDraftRef.current = null;
     softDeleteNote(noteId);
-    toast.success("Note moved to Trash", {
+    notifySuccess("Note moved to Trash", {
       action: { label: "Undo", onClick: () => restoreItem("note", noteId) },
     });
     router.push("/notes");
@@ -161,6 +221,11 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (timerRef.current) {
+                      clearTimeout(timerRef.current);
+                      timerRef.current = null;
+                    }
+                    pendingDraftRef.current = null;
                     versionRef.current = note.version;
                     setTitle(note.title);
                     setContent(note.content);
@@ -172,6 +237,8 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
                   Conflict — reload latest
                 </button>
               </>
+            ) : saveState === "error" ? (
+              <span className="text-danger">Unable to save (note unavailable)</span>
             ) : (
               <>
                 <Check className="h-3.5 w-3.5 text-accent" />
@@ -183,11 +250,11 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={() => {
-              const res = updateNote(note.id, { is_pinned: !note.is_pinned });
-              if (res.ok) versionRef.current = res.note.version;
-            }}
-            aria-label="Pin note"
+            onClick={() =>
+              handleMetaUpdate({ is_pinned: !note.is_pinned })
+            }
+            aria-label={note.is_pinned ? "Unpin note" : "Pin note"}
+            title={note.is_pinned ? "Unpin note" : "Pin note"}
           >
             <Pin className={cn("h-4 w-4", note.is_pinned && "text-accent")} />
           </Button>
@@ -196,26 +263,33 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
             size="icon-sm"
             onClick={() => {
               createTask({
-                title: title || "Task from note",
+                title: title.trim() || "Task from note",
                 description: content,
                 folder_id: note.folder_id,
+                subtasks: checklist.map((c) => ({
+                  id: createId(),
+                  title: c.text,
+                  is_completed: c.checked,
+                })),
               });
-              toast.success("Created task from note");
+              notifySuccess("Created task from note");
             }}
             title="Convert to Task"
-            aria-label="Convert to Task"
+            aria-label="Convert note to task"
           >
             <CheckSquare className="h-4 w-4" />
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={() => {
-              const res = updateNote(note.id, { is_archived: !note.is_archived });
-              if (res.ok) versionRef.current = res.note.version;
-              toast.success(note.is_archived ? "Unarchived" : "Archived");
-            }}
-            aria-label="Archive note"
+            onClick={() =>
+              handleMetaUpdate(
+                { is_archived: !note.is_archived },
+                note.is_archived ? "Unarchived" : "Archived"
+              )
+            }
+            aria-label={note.is_archived ? "Unarchive note" : "Archive note"}
+            title={note.is_archived ? "Unarchive note" : "Archive note"}
           >
             <Archive className="h-4 w-4" />
           </Button>
@@ -224,6 +298,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
             size="icon-sm"
             onClick={() => setConfirmDelete(true)}
             aria-label="Delete note"
+            title="Delete note"
           >
             <Trash2 className="h-4 w-4 text-danger" />
           </Button>
@@ -244,6 +319,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
             scheduleSave(e.target.value, content, checklist);
           }}
           placeholder="Note title..."
+          aria-label="Note title"
           className="w-full bg-transparent text-2xl font-semibold tracking-tight text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
         />
 
@@ -259,6 +335,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
             scheduleSave(title, e.target.value, checklist);
           }}
           placeholder="Start writing anything..."
+          aria-label="Note content"
           rows={10}
           className="mt-5 w-full resize-y bg-transparent text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
         />
@@ -285,7 +362,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
                     ? "border-accent bg-accent text-white dark:text-[#0e0e0f]"
                     : "border-border-strong"
                 )}
-                aria-label="Toggle checklist item"
+                aria-label={`Toggle ${item.text || "checklist item"}`}
               >
                 {item.checked && <Check className="h-3 w-3" />}
               </button>
@@ -298,6 +375,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
                   setChecklist(next);
                   scheduleSave(title, content, next);
                 }}
+                aria-label="Checklist item text"
                 className={cn(
                   "flex-1 bg-transparent text-sm text-foreground focus:outline-none",
                   item.checked && "text-muted-foreground"
@@ -311,7 +389,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
                   scheduleSave(title, content, next);
                 }}
                 className="text-muted-foreground hover:text-danger cursor-pointer"
-                aria-label="Remove item"
+                aria-label={`Remove ${item.text || "checklist item"}`}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -322,6 +400,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
               value={newCheckItem}
               onChange={(e) => setNewCheckItem(e.target.value)}
               placeholder="Add checklist item..."
+              aria-label="New checklist item"
               className="h-8 max-w-sm bg-surface/70 text-xs"
             />
             <Button type="submit" size="sm" variant="outline">
@@ -340,10 +419,7 @@ export function NoteEditorView({ noteId }: { noteId: string }) {
             <button
               key={s.id}
               type="button"
-              onClick={() => {
-                const res = updateNote(note.id, { color: s.id });
-                if (res.ok) versionRef.current = res.note.version;
-              }}
+              onClick={() => handleMetaUpdate({ color: s.id })}
               className={cn(
                 "h-5 w-5 rounded-full border-2 transition-transform cursor-pointer",
                 s.dot,

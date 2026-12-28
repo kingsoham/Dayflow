@@ -50,16 +50,21 @@ export async function GET(request: NextRequest) {
 
   // 1. Official Google Calendar API v3 when API key is configured
   if (apiKey) {
+    const v3Controller = new AbortController();
+    const v3Timeout = setTimeout(() => v3Controller.abort(), 7000);
     try {
-      const timeMin = encodeURIComponent(`${year}-01-01T00:00:00Z`);
-      const timeMax = encodeURIComponent(`${year}-12-31T23:59:59Z`);
+      const timeMin = encodeURIComponent(`${year - 1}-12-31T00:00:00Z`);
+      const timeMax = encodeURIComponent(`${year + 1}-01-01T23:59:59Z`);
       const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
         calendarId
       )}/events?key=${encodeURIComponent(
         apiKey
       )}&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}`;
 
-      const res = await fetch(url, { next: { revalidate: 86400 } });
+      const res = await fetch(url, {
+        signal: v3Controller.signal,
+        next: { revalidate: 86400 },
+      });
       if (res.ok) {
         const json = (await res.json()) as { items?: GoogleEventItem[] };
         const holidays: ParsedCalendarHoliday[] = (json.items ?? [])
@@ -70,18 +75,23 @@ export async function GET(request: NextRequest) {
             date: (item.start?.date ?? item.start?.dateTime ?? "").slice(0, 10),
             description: (item.description ?? "Public holiday").trim(),
             country,
-            source: "google_calendar",
-          }));
+            source: "google_calendar" as const,
+          }))
+          .filter((h) => h.date.startsWith(String(year)));
 
-        return NextResponse.json({
-          country,
-          year,
-          source: "google_calendar",
-          holidays,
-        });
+        if (holidays.length > 0) {
+          return NextResponse.json({
+            country,
+            year,
+            source: "google_calendar",
+            holidays,
+          });
+        }
       }
     } catch {
       // Fall through to official public Google Calendar ICS feed.
+    } finally {
+      clearTimeout(v3Timeout);
     }
   }
 
@@ -99,12 +109,14 @@ export async function GET(request: NextRequest) {
     if (res.ok) {
       const text = await res.text();
       const holidays = parseIcsHolidays(text, country, year);
-      return NextResponse.json({
-        country,
-        year,
-        source: "google_calendar_ics",
-        holidays,
-      });
+      if (holidays.length > 0) {
+        return NextResponse.json({
+          country,
+          year,
+          source: "google_calendar_ics",
+          holidays,
+        });
+      }
     }
   } catch {
     // Fall through to Nager.Date fallback.
@@ -113,10 +125,12 @@ export async function GET(request: NextRequest) {
   }
 
   // 3. Nager.Date fallback (from public-apis)
+  const nagerController = new AbortController();
+  const nagerTimeout = setTimeout(() => nagerController.abort(), 7000);
   try {
     const res = await fetch(
       `https://date.nager.at/api/v3/PublicHolidays/${year}/${country}`,
-      { next: { revalidate: 86400 } }
+      { signal: nagerController.signal, next: { revalidate: 86400 } }
     );
     if (res.ok && res.status !== 204) {
       const json = (await res.json()) as NagerHolidayItem[];
@@ -139,6 +153,8 @@ export async function GET(request: NextRequest) {
     }
   } catch {
     // Return empty cleanly.
+  } finally {
+    clearTimeout(nagerTimeout);
   }
 
   return NextResponse.json({

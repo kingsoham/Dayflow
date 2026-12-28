@@ -46,6 +46,8 @@ export function ProjectsView() {
   const [startDate, setStartDate] = useState("");
   const [deadline, setDeadline] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("planning");
+  const [liveUrl, setLiveUrl] = useState("");
+  const [docsUrl, setDocsUrl] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
 
   const activeProjects = useMemo(
@@ -75,6 +77,10 @@ export function ProjectsView() {
       toast.error("Please enter a project name.");
       return;
     }
+    if (startDate && deadline && deadline < startDate) {
+      toast.error("Deadline cannot be earlier than start date.");
+      return;
+    }
     const created = createProject({
       name,
       description,
@@ -87,6 +93,8 @@ export function ProjectsView() {
       deadline: deadline || null,
       status,
       github_url: githubUrl,
+      live_url: liveUrl,
+      docs_url: docsUrl,
     });
     setModalOpen(false);
     setName("");
@@ -96,6 +104,8 @@ export function ProjectsView() {
     setStartDate("");
     setDeadline("");
     setGithubUrl("");
+    setLiveUrl("");
+    setDocsUrl("");
     toast.success("Project created");
     router.push(`/projects/${created.id}`);
   }
@@ -231,7 +241,7 @@ export function ProjectsView() {
                         Started {formatShortDate(project.start_date)}
                       </span>
                     )}
-                    {!project.start_date && project.deadline && (
+                    {project.deadline && (
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3 w-3" />
                         Due {formatShortDate(project.deadline)}
@@ -361,6 +371,18 @@ export function ProjectsView() {
               onChange={(e) => setGithubUrl(e.target.value)}
               placeholder="GitHub repository URL (optional)"
             />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                value={liveUrl}
+                onChange={(e) => setLiveUrl(e.target.value)}
+                placeholder="Live demo URL (optional)"
+              />
+              <Input
+                value={docsUrl}
+                onChange={(e) => setDocsUrl(e.target.value)}
+                placeholder="Docs URL (optional)"
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"

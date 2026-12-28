@@ -4,8 +4,12 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import {
+  EMPTY_LOCAL_DB,
   STORE_UPDATED_EVENT,
+  clearLocalDbCache,
   readDb,
+  readDbOwner,
+  setDbOwner,
   writeDb,
 } from "@/lib/storage/local-store";
 import {
@@ -15,14 +19,16 @@ import {
 } from "@/lib/storage/quota";
 import {
   PROFILE_UPDATED_EVENT,
+  applyRemoteProfile,
+  clearProfileCache,
   readProfile,
-  saveProfile,
   type UserProfile,
 } from "@/lib/storage/profile-store";
 import {
   SETTINGS_UPDATED_EVENT,
+  applyRemoteSettings,
+  clearSettingsCache,
   readAppSettings,
-  saveAppSettings,
   type AppSettings,
 } from "@/lib/storage/settings-store";
 import {
@@ -34,9 +40,16 @@ import type { LocalDatabase } from "@/lib/storage/types";
 const SYNC_DEBOUNCE_MS = 250;
 const SYNC_ERROR_TOAST_ID = "dayflow-cloud-sync-error";
 
+export function clearAllUserLocalCaches(): void {
+  clearLocalDbCache();
+  clearProfileCache();
+  clearSettingsCache();
+}
+
 /**
  * Syncs local workspace state, profile, and preferences with Neon PostgreSQL
- * whenever a user is signed in via Better Auth.
+ * whenever a user is signed in via Better Auth, with strict per-user cache isolation
+ * and serialized writes so out-of-order responses never clobber newer edits.
  */
 export function CloudSyncProvider() {
   const { data: session } = useSession();
@@ -44,8 +57,11 @@ export function CloudSyncProvider() {
 
   const applyingRemoteRef = useRef(false);
   const readyRef = useRef(false);
+  const prevUserIdRef = useRef<string | null>(null);
   const dirtyWorkspaceRef = useRef(false);
   const dirtyProfileRef = useRef(false);
+  const wsInFlightRef = useRef(false);
+  const profInFlightRef = useRef(false);
   const wsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -54,8 +70,26 @@ export function CloudSyncProvider() {
       readyRef.current = false;
       dirtyWorkspaceRef.current = false;
       dirtyProfileRef.current = false;
+      prevUserIdRef.current = null;
       return;
     }
+
+    // Isolate cached data if a different user previously owned this browser's localStorage.
+    const storedOwner = readDbOwner();
+    if (
+      (prevUserIdRef.current && prevUserIdRef.current !== userId) ||
+      (storedOwner && storedOwner !== userId)
+    ) {
+      applyingRemoteRef.current = true;
+      try {
+        clearAllUserLocalCaches();
+      } finally {
+        applyingRemoteRef.current = false;
+      }
+      dirtyWorkspaceRef.current = false;
+      dirtyProfileRef.current = false;
+    }
+    prevUserIdRef.current = userId;
 
     let cancelled = false;
 
@@ -65,55 +99,63 @@ export function CloudSyncProvider() {
         wsTimerRef.current = null;
       }
       if (!dirtyWorkspaceRef.current) return;
+      if (wsInFlightRef.current && !useKeepalive) return;
 
-      const snapshot = readDb();
-      const body = JSON.stringify(snapshot);
-      const bytes = calculateUtf8Bytes(body);
-      if (bytes > MAX_USER_STORAGE_BYTES) {
-        toast.error(
-          `Storage limit reached (${formatBytes(bytes)} / ${formatBytes(MAX_USER_STORAGE_BYTES)}). Delete older items to sync.`,
-          { id: SYNC_ERROR_TOAST_ID }
-        );
-        return;
-      }
-
-      dirtyWorkspaceRef.current = false;
-      try {
-        const res = await fetch("/api/workspace", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body,
-          keepalive: useKeepalive && shouldUseKeepalive(bytes),
-        });
-        if (!res.ok) {
-          dirtyWorkspaceRef.current = true;
-          if (!useKeepalive) {
-            if (res.status === 413) {
-              const data = (await res.json().catch(() => null)) as {
-                error?: string;
-              } | null;
-              toast.error(
-                data?.error ??
-                  `Storage limit reached (max ${formatBytes(MAX_USER_STORAGE_BYTES)} per account).`,
-                { id: SYNC_ERROR_TOAST_ID }
-              );
-            } else {
-              toast.error(
-                "Could not sync your latest changes. They are saved in this browser for now.",
-                { id: SYNC_ERROR_TOAST_ID }
-              );
-            }
-          }
-        }
-      } catch {
-        dirtyWorkspaceRef.current = true;
-        if (!useKeepalive) {
+      wsInFlightRef.current = true;
+      while (dirtyWorkspaceRef.current) {
+        const snapshot = readDb();
+        const body = JSON.stringify(snapshot);
+        const bytes = calculateUtf8Bytes(body);
+        if (bytes > MAX_USER_STORAGE_BYTES) {
           toast.error(
-            "Network issue while syncing changes. They are saved in this browser for now.",
+            `Storage limit reached (${formatBytes(bytes)} / ${formatBytes(MAX_USER_STORAGE_BYTES)}). Delete older items to sync.`,
             { id: SYNC_ERROR_TOAST_ID }
           );
+          break;
         }
+
+        dirtyWorkspaceRef.current = false;
+        try {
+          const res = await fetch("/api/workspace", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body,
+            keepalive: useKeepalive && shouldUseKeepalive(bytes),
+          });
+          if (!res.ok) {
+            dirtyWorkspaceRef.current = true;
+            if (!useKeepalive) {
+              if (res.status === 413) {
+                const data = (await res.json().catch(() => null)) as {
+                  error?: string;
+                } | null;
+                toast.error(
+                  data?.error ??
+                    `Storage limit reached (max ${formatBytes(MAX_USER_STORAGE_BYTES)} per account).`,
+                  { id: SYNC_ERROR_TOAST_ID }
+                );
+              } else {
+                toast.error(
+                  "Could not sync your latest changes. They are saved in this browser for now.",
+                  { id: SYNC_ERROR_TOAST_ID }
+                );
+              }
+            }
+            break;
+          }
+        } catch {
+          dirtyWorkspaceRef.current = true;
+          if (!useKeepalive) {
+            toast.error(
+              "Network issue while syncing changes. They are saved in this browser for now.",
+              { id: SYNC_ERROR_TOAST_ID }
+            );
+          }
+          break;
+        }
+        if (useKeepalive) break;
       }
+      wsInFlightRef.current = false;
     };
 
     const flushProfile = async (useKeepalive: boolean) => {
@@ -122,58 +164,65 @@ export function CloudSyncProvider() {
         profileTimerRef.current = null;
       }
       if (!dirtyProfileRef.current) return;
+      if (profInFlightRef.current && !useKeepalive) return;
 
-      const payload = {
-        profile: readProfile(),
-        settings: readAppSettings(),
-      };
-      const body = JSON.stringify(payload);
-      const bytes = calculateUtf8Bytes(body);
-      if (bytes > MAX_USER_STORAGE_BYTES) {
-        toast.error(
-          `Storage limit reached (${formatBytes(bytes)} / ${formatBytes(MAX_USER_STORAGE_BYTES)}).`,
-          { id: SYNC_ERROR_TOAST_ID }
-        );
-        return;
-      }
-
-      dirtyProfileRef.current = false;
-      try {
-        const res = await fetch("/api/profile", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body,
-          keepalive: useKeepalive && shouldUseKeepalive(bytes),
-        });
-        if (!res.ok) {
-          dirtyProfileRef.current = true;
-          if (!useKeepalive) {
-            if (res.status === 413) {
-              const data = (await res.json().catch(() => null)) as {
-                error?: string;
-              } | null;
-              toast.error(
-                data?.error ??
-                  `Storage limit reached (max ${formatBytes(MAX_USER_STORAGE_BYTES)} per account).`,
-                { id: SYNC_ERROR_TOAST_ID }
-              );
-            } else {
-              toast.error(
-                "Could not sync profile or settings. Changes are saved in this browser for now.",
-                { id: SYNC_ERROR_TOAST_ID }
-              );
-            }
-          }
-        }
-      } catch {
-        dirtyProfileRef.current = true;
-        if (!useKeepalive) {
+      profInFlightRef.current = true;
+      while (dirtyProfileRef.current) {
+        const payload = {
+          profile: readProfile(),
+          settings: readAppSettings(),
+        };
+        const body = JSON.stringify(payload);
+        const bytes = calculateUtf8Bytes(body);
+        if (bytes > MAX_USER_STORAGE_BYTES) {
           toast.error(
-            "Network issue while syncing profile or settings.",
+            `Storage limit reached (${formatBytes(bytes)} / ${formatBytes(MAX_USER_STORAGE_BYTES)}).`,
             { id: SYNC_ERROR_TOAST_ID }
           );
+          break;
         }
+
+        dirtyProfileRef.current = false;
+        try {
+          const res = await fetch("/api/profile", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body,
+            keepalive: useKeepalive && shouldUseKeepalive(bytes),
+          });
+          if (!res.ok) {
+            dirtyProfileRef.current = true;
+            if (!useKeepalive) {
+              if (res.status === 413) {
+                const data = (await res.json().catch(() => null)) as {
+                  error?: string;
+                } | null;
+                toast.error(
+                  data?.error ??
+                    `Storage limit reached (max ${formatBytes(MAX_USER_STORAGE_BYTES)} per account).`,
+                  { id: SYNC_ERROR_TOAST_ID }
+                );
+              } else {
+                toast.error(
+                  "Could not sync profile or settings. Changes are saved in this browser for now.",
+                  { id: SYNC_ERROR_TOAST_ID }
+                );
+              }
+            }
+            break;
+          }
+        } catch {
+          dirtyProfileRef.current = true;
+          if (!useKeepalive) {
+            toast.error("Network issue while syncing profile or settings.", {
+              id: SYNC_ERROR_TOAST_ID,
+            });
+          }
+          break;
+        }
+        if (useKeepalive) break;
       }
+      profInFlightRef.current = false;
     };
 
     async function hydrate() {
@@ -184,20 +233,35 @@ export function CloudSyncProvider() {
         ]);
         if (cancelled) return;
 
+        const currentOwner = readDbOwner();
+        const isFirstOwnedLoad = currentOwner === null;
+
         if (wsRes.ok) {
           const json = (await wsRes.json()) as { workspace?: LocalDatabase };
-          // Only apply server state if the user hasn't made newer local edits while loading.
+          // Only apply server state if user hasn't made newer local edits while loading.
           if (!dirtyWorkspaceRef.current) {
-            if (json.workspace && hasAnyWorkspaceData(json.workspace)) {
+            const remote = json.workspace ?? EMPTY_LOCAL_DB;
+            if (hasAnyWorkspaceData(remote)) {
               applyingRemoteRef.current = true;
               try {
-                writeDb(json.workspace);
+                writeDb(remote);
+                setDbOwner(userId);
               } finally {
                 applyingRemoteRef.current = false;
               }
-            } else if (hasAnyWorkspaceData(readDb())) {
-              // Seed newly created cloud account from any existing local workspace data once.
+            } else if (isFirstOwnedLoad && hasAnyWorkspaceData(readDb())) {
+              // Seed newly created cloud account once only when cache has no previous owner.
+              setDbOwner(userId);
               dirtyWorkspaceRef.current = true;
+            } else {
+              // Server is authoritative empty workspace — don't resurrect deleted items from another device.
+              applyingRemoteRef.current = true;
+              try {
+                writeDb(EMPTY_LOCAL_DB);
+                setDbOwner(userId);
+              } finally {
+                applyingRemoteRef.current = false;
+              }
             }
           }
         }
@@ -210,8 +274,8 @@ export function CloudSyncProvider() {
           if (!dirtyProfileRef.current) {
             applyingRemoteRef.current = true;
             try {
-              if (json.profile) saveProfile(json.profile);
-              if (json.settings) saveAppSettings(json.settings);
+              if (json.profile) applyRemoteProfile(json.profile);
+              applyRemoteSettings(json.settings ?? null);
             } finally {
               applyingRemoteRef.current = false;
             }
@@ -270,6 +334,10 @@ export function CloudSyncProvider() {
 
     return () => {
       cancelled = true;
+      if (readyRef.current) {
+        if (dirtyWorkspaceRef.current) void flushWorkspace(true);
+        if (dirtyProfileRef.current) void flushProfile(true);
+      }
       readyRef.current = false;
       if (wsTimerRef.current) clearTimeout(wsTimerRef.current);
       if (profileTimerRef.current) clearTimeout(profileTimerRef.current);

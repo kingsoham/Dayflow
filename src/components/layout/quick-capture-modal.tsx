@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -25,6 +25,7 @@ import {
   createTask,
   readDb,
 } from "@/lib/storage/local-store";
+import { readAppSettings } from "@/lib/storage/settings-store";
 import type { Priority } from "@/types/dayflow";
 import type { CalendarCategory } from "@/lib/storage/types";
 import { cn, toLocalIsoDate } from "@/lib/utils";
@@ -62,12 +63,31 @@ export function QuickCaptureModal({
   onClose: () => void;
   defaultKind?: QuickAddKind;
 }) {
+  if (!open) return null;
+  return (
+    <QuickCaptureModalBody
+      key={defaultKind}
+      onClose={onClose}
+      defaultKind={defaultKind}
+    />
+  );
+}
+
+function QuickCaptureModalBody({
+  onClose,
+  defaultKind,
+}: {
+  onClose: () => void;
+  defaultKind: QuickAddKind;
+}) {
   const router = useRouter();
 
   const [kind, setKind] = useState<QuickAddKind>(defaultKind);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
-  const [priority, setPriority] = useState<Priority>("medium");
+  const [priority, setPriority] = useState<Priority>(
+    () => readAppSettings().defaultTaskPriority
+  );
   const [date, setDate] = useState(() => toLocalIsoDate());
   const [time, setTime] = useState("");
   const [eventCategory, setEventCategory] = useState<CalendarCategory>("personal");
@@ -78,7 +98,13 @@ export function QuickCaptureModal({
     [kind]
   );
 
-  if (!open) return null;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   function resetFields() {
     setTitle("");

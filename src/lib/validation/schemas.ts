@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
-  password: z.string().min(6, "Password must be at least 6 characters."),
+  password: z.string().min(8, "Password must be at least 8 characters."),
 });
 
 export const signupSchema = z.object({
@@ -14,7 +14,8 @@ export const signupSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   consent: z.boolean().refine((val) => val === true, {
-    message: "Please confirm you agree to the Privacy Policy and Terms.",
+    message:
+      "Please confirm you are 18+ and agree to the Privacy Policy and Terms.",
   }),
 });
 
@@ -30,6 +31,23 @@ export const quickCaptureSchema = z.object({
     .max(200, "Title must be 200 characters or fewer."),
   description: z.string().trim().max(2000).optional(),
 });
+
+/**
+ * Validates an internal redirect target from `?next=` so open redirects are blocked.
+ */
+export function safeNextRedirect(
+  raw: string | null | undefined,
+  fallback: string = "/dashboard"
+): string {
+  if (!raw) return fallback;
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) {
+    return fallback;
+  }
+  if (raw.startsWith("/login") || raw.startsWith("/signup")) {
+    return fallback;
+  }
+  return raw;
+}
 
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SignupInput = z.infer<typeof signupSchema>;

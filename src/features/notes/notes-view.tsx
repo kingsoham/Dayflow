@@ -16,12 +16,14 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
+  createId,
   createNote,
   createTask,
   restoreItem,
   softDeleteNote,
   updateNote,
 } from "@/lib/storage/local-store";
+import { notifySuccess } from "@/lib/storage/settings-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
 import { NOTE_COLOR_CLASSES, type NoteRecord } from "@/lib/storage/types";
 import { cn, formatShortDate } from "@/lib/utils";
@@ -71,11 +73,16 @@ export function NotesView() {
 
   function handleConvertToTask(note: NoteRecord) {
     createTask({
-      title: note.title || "Task from note",
+      title: note.title.trim() || "Task from note",
       description: note.content,
       folder_id: note.folder_id,
+      subtasks: note.checklist.map((c) => ({
+        id: createId(),
+        title: c.text,
+        is_completed: c.checked,
+      })),
     });
-    toast.success("Created task from note", {
+    notifySuccess("Created task from note", {
       action: { label: "View Tasks", onClick: () => router.push("/tasks") },
     });
   }
@@ -103,7 +110,7 @@ export function NotesView() {
           <div className="mb-1.5 flex items-start justify-between gap-2">
             <Link
               href={`/notes/${note.id}`}
-              className="min-w-0 flex-1 text-sm font-semibold text-foreground hover:underline"
+              className="min-w-0 flex-1 break-words text-sm font-semibold text-foreground hover:underline"
             >
               {note.title || "Untitled note"}
             </Link>
@@ -164,7 +171,7 @@ export function NotesView() {
               onClick={() => handleConvertToTask(note)}
               className="rounded p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
               title="Convert to Task"
-              aria-label="Convert to Task"
+              aria-label={`Convert ${note.title || "Untitled note"} to task`}
             >
               <CheckSquare className="h-3.5 w-3.5" />
             </button>
@@ -172,11 +179,11 @@ export function NotesView() {
               type="button"
               onClick={() => {
                 updateNote(note.id, { is_archived: !note.is_archived });
-                toast.success(note.is_archived ? "Restored from archive" : "Note archived");
+                notifySuccess(note.is_archived ? "Restored from archive" : "Note archived");
               }}
               className="rounded p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
               title={note.is_archived ? "Unarchive" : "Archive"}
-              aria-label={note.is_archived ? "Unarchive" : "Archive"}
+              aria-label={`${note.is_archived ? "Unarchive" : "Archive"} ${note.title || "Untitled note"}`}
             >
               {note.is_archived ? (
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -189,7 +196,7 @@ export function NotesView() {
               onClick={() => setDeleteTarget(note)}
               className="rounded p-1 text-muted-foreground hover:bg-danger-soft hover:text-danger cursor-pointer"
               title="Delete note"
-              aria-label="Delete note"
+              aria-label={`Delete ${note.title || "Untitled note"}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -231,10 +238,20 @@ export function NotesView() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={<StickyNote className="h-5 w-5" />}
-          title={showArchived ? "No archived notes" : "Your notebook is empty"}
-          description="Create a note with just a title and write freely. Everything saves automatically."
+          title={
+            search.trim()
+              ? "No matching notes"
+              : showArchived
+                ? "No archived notes"
+                : "Your notebook is empty"
+          }
+          description={
+            search.trim()
+              ? "Try a different search term or clear your search filter."
+              : "Create a note with just a title and write freely. Everything saves automatically."
+          }
           action={
-            !showArchived && (
+            !showArchived && !search.trim() && (
               <Button variant="accent" size="sm" onClick={handleCreateNote}>
                 <Plus className="h-3.5 w-3.5" />
                 Create Note

@@ -424,11 +424,31 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                           {m.title}
                         </span>
                       </button>
-                      {m.due_date && (
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                          {formatShortDate(m.due_date)}
-                        </span>
-                      )}
+                      <div className="flex shrink-0 items-center gap-2">
+                        {m.due_date && (
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {formatShortDate(m.due_date)}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProject(
+                              project.id,
+                              {
+                                milestones: project.milestones.filter(
+                                  (x) => x.id !== m.id
+                                ),
+                              },
+                              `Removed milestone: ${m.title}`
+                            )
+                          }
+                          className="rounded p-1 text-muted-foreground hover:text-danger cursor-pointer"
+                          aria-label={`Remove milestone ${m.title}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -827,24 +847,42 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       {issue.title}
                     </span>
                   </div>
-                  <select
-                    value={issue.status}
-                    onChange={(e) =>
-                      updateProject(project.id, {
-                        issues: project.issues.map((i) =>
-                          i.id === issue.id
-                            ? { ...i, status: e.target.value as IssueStatus }
-                            : i
-                        ),
-                      })
-                    }
-                    className="h-7 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
-                  >
-                    <option value="open">Open</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="closed">Closed</option>
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={issue.status}
+                      onChange={(e) =>
+                        updateProject(project.id, {
+                          issues: project.issues.map((i) =>
+                            i.id === issue.id
+                              ? { ...i, status: e.target.value as IssueStatus }
+                              : i
+                          ),
+                        })
+                      }
+                      className="h-7 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="closed">Closed</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateProject(
+                          project.id,
+                          {
+                            issues: project.issues.filter((i) => i.id !== issue.id),
+                          },
+                          `Removed issue: ${issue.title}`
+                        )
+                      }
+                      className="rounded p-1 text-muted-foreground hover:text-danger cursor-pointer"
+                      aria-label={`Remove issue ${issue.title}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

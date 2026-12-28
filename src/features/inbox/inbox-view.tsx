@@ -301,9 +301,24 @@ export function InboxView() {
                       </Badge>
                     )}
                     {item.converted_type && (
-                      <Badge variant="accent">
-                        Converted to {item.converted_type.replaceAll("_", " ")}
-                      </Badge>
+                      item.converted_id &&
+                      (item.converted_type === "note" ||
+                        item.converted_type === "project") ? (
+                        <a
+                          href={
+                            item.converted_type === "note"
+                              ? `/notes/${item.converted_id}`
+                              : `/projects/${item.converted_id}`
+                          }
+                          className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-foreground hover:underline"
+                        >
+                          Converted to {item.converted_type.replaceAll("_", " ")}
+                        </a>
+                      ) : (
+                        <Badge variant="accent">
+                          Converted to {item.converted_type.replaceAll("_", " ")}
+                        </Badge>
+                      )
                     )}
                   </div>
                   {item.description && (
@@ -346,7 +361,7 @@ export function InboxView() {
                         <Archive className="h-4 w-4" />
                       </Button>
                     </>
-                  ) : (
+                  ) : !item.converted_id ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -355,7 +370,7 @@ export function InboxView() {
                       <RotateCcw className="h-3.5 w-3.5" />
                       Reopen
                     </Button>
-                  )}
+                  ) : null}
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -418,7 +433,7 @@ export function InboxView() {
                   />
                 </div>
 
-                {item.status === "open" && (
+                {item.status === "open" && !item.converted_id && (
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="mr-1 text-[10.5px] font-medium text-muted-foreground">
                       Move to:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import type { Priority } from "@/types/dayflow";
 
 export type WeekStart = "sunday" | "monday";
@@ -51,23 +52,75 @@ export function readAppSettings(): AppSettings {
 export function saveAppSettings(
   patch: Partial<Omit<AppSettings, "updatedAt">>
 ): AppSettings {
+  const current = readAppSettings();
   const next: AppSettings = {
-    ...readAppSettings(),
+    ...current,
     ...patch,
     updatedAt: new Date().toISOString(),
   };
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      cachedRaw = UNINITIALIZED;
       window.dispatchEvent(new CustomEvent(SETTINGS_UPDATED_EVENT));
     } catch {
-      // Ignore storage quota errors cleanly.
+      toast.error("Browser storage is full. Could not save settings locally.", {
+        id: "dayflow-local-quota-error",
+      });
+      return current;
     }
   }
   return next;
 }
 
-let cachedRaw: string | null = null;
+/**
+ * Replaces local settings cache with server settings (or defaults if null).
+ */
+export function applyRemoteSettings(
+  remote: Partial<AppSettings> | null
+): AppSettings {
+  const next: AppSettings = {
+    ...DEFAULT_APP_SETTINGS,
+    ...(remote ?? {}),
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      cachedRaw = UNINITIALIZED;
+      window.dispatchEvent(new CustomEvent(SETTINGS_UPDATED_EVENT));
+    } catch {
+      // Ignore storage errors cleanly.
+    }
+  }
+  return next;
+}
+
+export function clearSettingsCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SETTINGS_KEY);
+    cachedRaw = UNINITIALIZED;
+    window.dispatchEvent(new CustomEvent(SETTINGS_UPDATED_EVENT));
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
+/**
+ * Shows a success toast unless the user disabled completion/action toasts in Settings.
+ */
+export function notifySuccess(
+  message: string,
+  options?: Parameters<typeof toast.success>[1]
+): void {
+  if (typeof window !== "undefined" && !readAppSettings().completionToasts) {
+    return;
+  }
+  toast.success(message, options);
+}
+
+const UNINITIALIZED = Symbol("uninitialized");
+let cachedRaw: string | null | typeof UNINITIALIZED = UNINITIALIZED;
 let cachedSettings: AppSettings = DEFAULT_APP_SETTINGS;
 
 function getSnapshot(): AppSettings {
@@ -86,12 +139,12 @@ function getSnapshot(): AppSettings {
 function subscribe(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onUpdate = () => {
-    cachedRaw = null;
+    cachedRaw = UNINITIALIZED;
     callback();
   };
   const onStorage = (e: StorageEvent) => {
     if (e.key === SETTINGS_KEY) {
-      cachedRaw = null;
+      cachedRaw = UNINITIALIZED;
       callback();
     }
   };

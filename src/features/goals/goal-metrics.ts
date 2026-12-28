@@ -78,7 +78,8 @@ export function buildHeatmapWeeks(
   habitIds: string[],
   logs: HabitLogRecord[],
   weekCount: number = 12,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  weekStartsOn: "sunday" | "monday" = "sunday"
 ): HeatmapWeek[] {
   const today = new Date(
     referenceDate.getFullYear(),
@@ -95,9 +96,10 @@ export function buildHeatmapWeeks(
     countsByDate.set(log.log_date, (countsByDate.get(log.log_date) ?? 0) + 1);
   }
 
-  // Align end to Saturday of current week so columns stay Sun–Sat.
+  // Align end to end of current week (Sat for Sun-start, Sun for Mon-start).
   const end = new Date(today);
-  end.setDate(today.getDate() + (6 - today.getDay()));
+  const dayIdx = weekStartsOn === "monday" ? (today.getDay() + 6) % 7 : today.getDay();
+  end.setDate(today.getDate() + (6 - dayIdx));
 
   const start = new Date(end);
   start.setDate(end.getDate() - weekCount * 7 + 1);

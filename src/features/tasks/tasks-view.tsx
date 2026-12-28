@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   useDraggable,
   useDroppable,
@@ -35,7 +36,7 @@ import {
   updateTask,
 } from "@/lib/storage/local-store";
 import { useLocalDb } from "@/lib/storage/use-local-db";
-import { readAppSettings } from "@/lib/storage/settings-store";
+import { notifySuccess, useAppSettings } from "@/lib/storage/settings-store";
 import type { TaskRecord } from "@/lib/storage/types";
 import { cn, formatShortDate, toLocalIsoDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -256,11 +257,12 @@ function KanbanColumn({
 
 export function TasksView() {
   const db = useLocalDb();
+  const appSettings = useAppSettings();
   const today = useMemo(() => toLocalIsoDate(), []);
 
-  const [view, setView] = useState<"list" | "kanban">(
-    () => readAppSettings().defaultTaskView
-  );
+  const [viewOverride, setViewOverride] = useState<"list" | "kanban" | null>(null);
+  const view = viewOverride ?? appSettings.defaultTaskView;
+  const setView = (next: "list" | "kanban") => setViewOverride(next);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterPriority, setFilterPriority] = useState<string>("all");
@@ -270,16 +272,30 @@ export function TasksView() {
 
   // Quick Add state
   const [quickTitle, setQuickTitle] = useState("");
-  const [quickPriority, setQuickPriority] = useState<Priority>(
-    () => readAppSettings().defaultTaskPriority
-  );
+  const [quickPriorityOverride, setQuickPriorityOverride] = useState<Priority | null>(null);
+  const quickPriority = quickPriorityOverride ?? appSettings.defaultTaskPriority;
+  const setQuickPriority = (next: Priority) => setQuickPriorityOverride(next);
   const [quickDue, setQuickDue] = useState("");
 
   // Subtask input inside detail drawer
   const [newSubtask, setNewSubtask] = useState("");
 
+  // Reset subtask draft on drawer close/open & support Escape.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedId(null);
+        setNewSubtask("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId]);
+
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor)
   );
 
   const activeTasks = useMemo(
@@ -380,6 +396,8 @@ export function TasksView() {
     const taskId = String(active.id);
     const nextStatus = String(over.id) as TaskStatus;
     if (!STATUS_COLUMNS.some((c) => c.id === nextStatus)) return;
+    const existing = activeTasks.find((t) => t.id === taskId);
+    if (!existing || existing.status === nextStatus) return;
     updateTask(taskId, { status: nextStatus });
   }
 
@@ -401,7 +419,7 @@ export function TasksView() {
     softDeleteTask(id);
     if (selectedId === id) setSelectedId(null);
     setDeleteTarget(null);
-    toast.success("Task moved to Trash", {
+    notifySuccess("Task moved to Trash", {
       action: { label: "Undo", onClick: () => restoreItem("task", id) },
     });
   }
@@ -724,23 +742,30 @@ export function TasksView() {
           )}
         </div>
       ) : (
-        <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {STATUS_COLUMNS.map((col) => (
-              <KanbanColumn
-                key={col.id}
-                id={col.id}
-                label={col.label}
-                dot={col.dot}
-                today={today}
-                projectMap={projectMap}
-                tasks={filteredTasks.filter((t) => t.status === col.id)}
-                onSelect={(t) => setSelectedId(t.id)}
-                onToggleComplete={toggleComplete}
-              />
-            ))}
-          </div>
-        </DndContext>
+        <div className="space-y-3">
+          {activeTasks.length > 0 && filteredTasks.length === 0 && (
+            <p className="rounded-lg border border-dashed border-border bg-surface px-4 py-3 text-center text-xs text-muted-foreground">
+              No tasks match your current search or filters.
+            </p>
+          )}
+          <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {STATUS_COLUMNS.map((col) => (
+                <KanbanColumn
+                  key={col.id}
+                  id={col.id}
+                  label={col.label}
+                  dot={col.dot}
+                  today={today}
+                  projectMap={projectMap}
+                  tasks={filteredTasks.filter((t) => t.status === col.id)}
+                  onSelect={(t) => setSelectedId(t.id)}
+                  onToggleComplete={toggleComplete}
+                />
+              ))}
+            </div>
+          </DndContext>
+        </div>
       )}
 
       {/* Task Detail Slide-Over Drawer */}
@@ -749,6 +774,7 @@ export function TasksView() {
           className="fixed inset-0 z-50 flex justify-end bg-black/45"
           role="dialog"
           aria-modal="true"
+          aria-label="Task details"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedId(null);
           }}
@@ -798,6 +824,13 @@ export function TasksView() {
                   onChange={(e) =>
                     updateTask(selectedTask.id, { title: e.target.value })
                   }
+                  onBlur={(e) => {
+                    const trimmed = e.target.value.trim();
+                    if (trimmed && trimmed !== e.target.value) {
+                      updateTask(selectedTask.id, { title: trimmed });
+                    }
+                  }}
+                  aria-label="Task title"
                   className="h-10 border-transparent bg-transparent px-0 text-base font-semibold shadow-none hover:border-border focus-visible:border-border focus-visible:px-2.5"
                 />
               </div>

@@ -18,6 +18,7 @@ import {
   createHabit,
   deleteGoal,
   deleteHabit,
+  normalizeGoalForCurrentPeriod,
   toggleHabitLog,
   updateGoalProgress,
 } from "@/lib/storage/local-store";
@@ -87,25 +88,33 @@ export function GoalsView() {
   }, [todayIso]);
 
   const last7Isos = useMemo(() => last7Days.map((d) => d.iso), [last7Days]);
-  const habitIds = useMemo(() => db.habits.map((h) => h.id), [db.habits]);
+  const activeHabits = useMemo(
+    () => db.habits.filter((h) => !h.is_archived),
+    [db.habits]
+  );
+  const normalizedGoals = useMemo(
+    () => db.goals.map((g) => normalizeGoalForCurrentPeriod(g, todayIso)),
+    [db.goals, todayIso]
+  );
+  const habitIds = useMemo(() => activeHabits.map((h) => h.id), [activeHabits]);
 
   // Derived real metrics (zero fabricated values)
   const metrics = useMemo(() => {
-    const totalHabits = db.habits.length;
-    const completedToday = db.habits.filter((h) =>
+    const totalHabits = activeHabits.length;
+    const completedToday = activeHabits.filter((h) =>
       db.habit_logs.some(
         (l) => l.habit_id === h.id && l.log_date === todayIso && l.completed
       )
     ).length;
 
-    const totalGoals = db.goals.length;
-    const completedGoals = db.goals.filter((g) => g.is_completed).length;
+    const totalGoals = normalizedGoals.length;
+    const completedGoals = normalizedGoals.filter((g) => g.is_completed).length;
 
     let bestActiveStreak = 0;
     let totalWeeklyTarget = 0;
     let totalWeeklyDone = 0;
 
-    for (const h of db.habits) {
+    for (const h of activeHabits) {
       const streak = calculateHabitStreak(h.id, db.habit_logs);
       if (streak > bestActiveStreak) bestActiveStreak = streak;
       totalWeeklyTarget += Math.max(1, h.target_per_week || 7);
@@ -125,15 +134,15 @@ export function GoalsView() {
       bestActiveStreak,
       weeklyRate,
     };
-  }, [db.habits, db.habit_logs, db.goals, todayIso, last7Isos]);
+  }, [activeHabits, db.habit_logs, normalizedGoals, todayIso, last7Isos]);
 
   const filteredGoals = useMemo(() => {
     const list =
       scopeFilter === "all"
-        ? db.goals
-        : db.goals.filter((g) => g.scope === scopeFilter);
+        ? normalizedGoals
+        : normalizedGoals.filter((g) => g.scope === scopeFilter);
     return [...list].sort((a, b) => Number(a.is_completed) - Number(b.is_completed));
-  }, [db.goals, scopeFilter]);
+  }, [normalizedGoals, scopeFilter]);
 
   function openGoalModal(defaultScope?: GoalScope) {
     setGoalTitle("");
@@ -399,14 +408,7 @@ export function GoalsView() {
 
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={cn(
-                              "truncate text-[13.5px] font-medium",
-                              doneToday
-                                ? "text-foreground"
-                                : "text-foreground"
-                            )}
-                          >
+                          <span className="truncate text-[13.5px] font-medium text-foreground">
                             {habit.title}
                           </span>
                           <Badge variant={metTarget ? "accent" : "default"}>

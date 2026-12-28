@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 
 export type UserRole =
   | "Student"
@@ -50,16 +51,22 @@ export const DEFAULT_PROFILE: UserProfile = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
+function detectBrowserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export function readProfile(): UserProfile {
   if (typeof window === "undefined") return DEFAULT_PROFILE;
   try {
     const raw = window.localStorage.getItem(PROFILE_KEY);
     if (!raw) {
-      const detectedTz =
-        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       return {
         ...DEFAULT_PROFILE,
-        timezone: detectedTz,
+        timezone: detectBrowserTimezone(),
       };
     }
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
@@ -84,12 +91,49 @@ export function saveProfile(
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+      cachedProfileRaw = UNINITIALIZED;
       window.dispatchEvent(new CustomEvent(PROFILE_UPDATED_EVENT));
     } catch {
-      // Ignore storage quota errors cleanly.
+      toast.error(
+        "Browser storage is full. Reduce your profile photo size or clear unused data.",
+        { id: "dayflow-local-quota-error" }
+      );
+      return current;
     }
   }
   return next;
+}
+
+/**
+ * Replaces local profile cache with authoritative server data without mutating updatedAt.
+ */
+export function applyRemoteProfile(remote: Partial<UserProfile>): UserProfile {
+  const next: UserProfile = {
+    ...DEFAULT_PROFILE,
+    timezone: detectBrowserTimezone(),
+    ...remote,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+      cachedProfileRaw = UNINITIALIZED;
+      window.dispatchEvent(new CustomEvent(PROFILE_UPDATED_EVENT));
+    } catch {
+      // Server remains authoritative.
+    }
+  }
+  return next;
+}
+
+export function clearProfileCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(PROFILE_KEY);
+    cachedProfileRaw = UNINITIALIZED;
+    window.dispatchEvent(new CustomEvent(PROFILE_UPDATED_EVENT));
+  } catch {
+    // Ignore storage errors cleanly.
+  }
 }
 
 export function getInitials(name: string): string {
@@ -108,7 +152,8 @@ export function getFirstName(name: string): string {
   return trimmed.split(/\s+/)[0] ?? "";
 }
 
-let cachedProfileRaw: string | null = null;
+const UNINITIALIZED = Symbol("uninitialized");
+let cachedProfileRaw: string | null | typeof UNINITIALIZED = UNINITIALIZED;
 let cachedProfile: UserProfile = DEFAULT_PROFILE;
 
 function getClientProfileSnapshot(): UserProfile {
@@ -127,12 +172,12 @@ function getClientProfileSnapshot(): UserProfile {
 function subscribeProfile(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onUpdate = () => {
-    cachedProfileRaw = null;
+    cachedProfileRaw = UNINITIALIZED;
     callback();
   };
   const onStorage = (e: StorageEvent) => {
     if (e.key === PROFILE_KEY) {
-      cachedProfileRaw = null;
+      cachedProfileRaw = UNINITIALIZED;
       callback();
     }
   };

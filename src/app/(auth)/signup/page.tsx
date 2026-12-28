@@ -1,20 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { signUp } from "@/lib/auth-client";
-import { signupSchema, type SignupInput } from "@/lib/validation/schemas";
+import { readProfile } from "@/lib/storage/profile-store";
+import {
+  safeNextRedirect,
+  signupSchema,
+  type SignupInput,
+} from "@/lib/validation/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-export default function SignupPage() {
+function SignupForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -47,7 +54,9 @@ export default function SignupPage() {
       }
 
       toast.success("Account created! Welcome to DAYFLOW.");
-      router.push("/dashboard");
+      const defaultLanding = readProfile().defaultLanding || "/dashboard";
+      const next = safeNextRedirect(searchParams.get("next"), defaultLanding);
+      router.push(next);
       router.refresh();
     } catch {
       toast.error("Unable to create account right now. Please try again.");
@@ -76,7 +85,7 @@ export default function SignupPage() {
             id="displayName"
             type="text"
             autoComplete="name"
-            placeholder="Alex Rivera"
+            placeholder="Your name"
             {...register("displayName")}
           />
           {errors.displayName && (
@@ -104,13 +113,28 @@ export default function SignupPage() {
           <label htmlFor="password" className="text-xs font-medium text-foreground">
             Password
           </label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="At least 8 characters"
-            {...register("password")}
-          />
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              className="pr-9"
+              {...register("password")}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
           {errors.password && (
             <p className="text-xs text-danger">{errors.password.message}</p>
           )}
@@ -160,5 +184,13 @@ export default function SignupPage() {
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense fallback={<div className="py-8 text-center text-xs text-muted-foreground">Loading...</div>}>
+      <SignupForm />
+    </Suspense>
   );
 }
