@@ -9,6 +9,7 @@ import {
   Folder,
   Inbox,
   Rocket,
+  Trophy,
   BookOpen,
   FileText,
   Bookmark,
@@ -48,6 +49,7 @@ const TYPE_META: Record<
   chapter: { label: "Chapter", icon: FileText },
   study_topic: { label: "Topic", icon: Bookmark },
   calendar_event: { label: "Event", icon: CalendarDays },
+  hackathon: { label: "Hackathon", icon: Trophy },
 };
 
 const FILTER_TABS: Array<{ id: TrashEntityType | "all"; label: string }> = [
@@ -55,6 +57,7 @@ const FILTER_TABS: Array<{ id: TrashEntityType | "all"; label: string }> = [
   { id: "task", label: "Tasks" },
   { id: "note", label: "Notes" },
   { id: "project", label: "Projects" },
+  { id: "hackathon", label: "Hackathons" },
   { id: "folder", label: "Folders" },
   { id: "inbox", label: "Inbox" },
   { id: "subject", label: "Subjects" },
@@ -96,6 +99,9 @@ export function TrashView() {
     }
     for (const e of db.calendar_events) {
       if (e.deleted_at) rows.push({ type: "calendar_event", id: e.id, title: e.title, deletedAt: e.deleted_at });
+    }
+    for (const h of db.hackathons) {
+      if (h.deleted_at) rows.push({ type: "hackathon", id: h.id, title: h.name, deletedAt: h.deleted_at });
     }
     return rows.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   }, [db]);

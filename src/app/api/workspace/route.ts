@@ -8,6 +8,7 @@ import {
   chapters,
   folders,
   goals,
+  hackathons,
   habitLogs,
   habits,
   inboxItems,
@@ -65,6 +66,7 @@ export async function GET() {
   let goalRows;
   let habitRows;
   let logRows;
+  let hackathonRows;
 
   try {
     [
@@ -81,6 +83,7 @@ export async function GET() {
       goalRows,
       habitRows,
       logRows,
+      hackathonRows,
     ] = await Promise.all([
       db.select().from(folders).where(eq(folders.userId, userId)),
       db.select().from(tasks).where(eq(tasks.userId, userId)),
@@ -95,6 +98,7 @@ export async function GET() {
       db.select().from(goals).where(eq(goals.userId, userId)),
       db.select().from(habits).where(eq(habits.userId, userId)),
       db.select().from(habitLogs).where(eq(habitLogs.userId, userId)),
+      db.select().from(hackathons).where(eq(hackathons.userId, userId)),
     ]);
   } catch {
     return NextResponse.json(
@@ -278,6 +282,28 @@ export async function GET() {
       log_date: r.logDate,
       completed: r.completed,
     })),
+    hackathons: hackathonRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      organizer: r.organizer,
+      platform_url: r.platformUrl,
+      mode: r.mode as LocalDatabase["hackathons"][number]["mode"],
+      location: r.location,
+      status: r.status as LocalDatabase["hackathons"][number]["status"],
+      registration_deadline: r.registrationDeadline,
+      start_date: r.startDate,
+      end_date: r.endDate,
+      team_name: r.teamName,
+      team_size: r.teamSize,
+      prize_pool: r.prizePool,
+      theme: r.theme,
+      idea: r.idea,
+      notes: r.notes,
+      project_id: r.projectId,
+      deleted_at: r.deletedAt,
+      created_at: r.createdAt,
+      updated_at: r.updatedAt,
+    })),
   };
 
   return NextResponse.json(
@@ -420,6 +446,7 @@ export async function PUT(request: Request) {
     db.delete(goals).where(eq(goals.userId, userId)),
     db.delete(habits).where(eq(habits.userId, userId)),
     db.delete(habitLogs).where(eq(habitLogs.userId, userId)),
+    db.delete(hackathons).where(eq(hackathons.userId, userId)),
   ];
 
   for (const part of chunk(dedupeById(body.folders))) {
@@ -683,6 +710,35 @@ export async function PUT(request: Request) {
           habitId: r.habit_id,
           logDate: r.log_date,
           completed: r.completed,
+        }))
+      )
+    );
+  }
+  for (const part of chunk(dedupeById(body.hackathons ?? []))) {
+    queries.push(
+      db.insert(hackathons).values(
+        part.map((r) => ({
+          id: r.id,
+          userId,
+          name: r.name,
+          organizer: r.organizer,
+          platformUrl: r.platform_url,
+          mode: r.mode,
+          location: r.location,
+          status: r.status,
+          registrationDeadline: r.registration_deadline,
+          startDate: r.start_date,
+          endDate: r.end_date,
+          teamName: r.team_name,
+          teamSize: r.team_size,
+          prizePool: r.prize_pool,
+          theme: r.theme,
+          idea: r.idea,
+          notes: r.notes,
+          projectId: r.project_id,
+          deletedAt: r.deleted_at,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
         }))
       )
     );

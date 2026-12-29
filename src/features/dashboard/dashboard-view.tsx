@@ -200,6 +200,48 @@ export function DashboardView() {
           meta: e.category,
           href: "/calendar",
         })),
+      ...localDb.hackathons.flatMap((h) => {
+        if (h.deleted_at) return [];
+        const entries: Array<{
+          id: string;
+          title: string;
+          date: string;
+          meta: string;
+          href: string;
+        }> = [];
+        if (
+          h.status === "interested" &&
+          h.registration_deadline &&
+          h.registration_deadline >= today &&
+          h.registration_deadline <= in14Str
+        ) {
+          entries.push({
+            id: `hack-reg-${h.id}`,
+            title: h.name,
+            date: h.registration_deadline,
+            meta: "Hackathon reg due",
+            href: "/hackathons",
+          });
+        }
+        if (
+          h.status !== "missed" &&
+          h.status !== "completed" &&
+          h.status !== "submitted" &&
+          h.status !== "won" &&
+          h.start_date &&
+          h.start_date >= today &&
+          h.start_date <= in14Str
+        ) {
+          entries.push({
+            id: `hack-start-${h.id}`,
+            title: h.name,
+            date: h.start_date,
+            meta: "Hackathon",
+            href: "/hackathons",
+          });
+        }
+        return entries;
+      }),
     ]
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(0, 5);

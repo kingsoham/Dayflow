@@ -4,6 +4,7 @@ import {
   CheckSquare,
   FolderTree,
   Rocket,
+  Trophy,
   BookOpen,
   StickyNote,
   Calendar,
@@ -40,6 +41,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Workspace",
     items: [
       { label: "Projects", href: "/projects", icon: Rocket },
+      { label: "Hackathons", href: "/hackathons", icon: Trophy },
       { label: "Studies", href: "/studies", icon: BookOpen },
       { label: "Notes", href: "/notes", icon: StickyNote, mobilePrimary: true },
       { label: "Folders", href: "/workspace", icon: FolderTree },

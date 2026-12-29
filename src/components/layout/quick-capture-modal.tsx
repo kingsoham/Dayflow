@@ -9,6 +9,7 @@ import {
   Loader2,
   CheckSquare,
   Rocket,
+  Trophy,
   StickyNote,
   CalendarDays,
   BookOpen,
@@ -17,6 +18,7 @@ import {
 import {
   createCalendarEvent,
   createChapter,
+  createHackathon,
   createInboxItem,
   createNote,
   createProject,
@@ -35,6 +37,7 @@ import { Input, Textarea } from "@/components/ui/input";
 export type QuickAddKind =
   | "task"
   | "project"
+  | "hackathon"
   | "note"
   | "event"
   | "study"
@@ -48,6 +51,7 @@ const QUICK_ADD_TABS: Array<{
 }> = [
   { id: "task", label: "Task", icon: CheckSquare, placeholder: "What needs to get done?" },
   { id: "project", label: "Project", icon: Rocket, placeholder: "Project name..." },
+  { id: "hackathon", label: "Hackathon", icon: Trophy, placeholder: "Hackathon name..." },
   { id: "note", label: "Note", icon: StickyNote, placeholder: "Note title..." },
   { id: "event", label: "Event", icon: CalendarDays, placeholder: "Event title..." },
   { id: "study", label: "Study", icon: BookOpen, placeholder: "Study topic..." },
@@ -141,6 +145,18 @@ function QuickCaptureModalBody({
           action: {
             label: "Open",
             onClick: () => router.push(`/projects/${proj.id}`),
+          },
+        });
+      } else if (kind === "hackathon") {
+        createHackathon({
+          name: trimmed,
+          idea: details.trim(),
+          start_date: date || null,
+        });
+        toast.success("Hackathon added", {
+          action: {
+            label: "View",
+            onClick: () => router.push("/hackathons"),
           },
         });
       } else if (kind === "note") {
@@ -283,11 +299,11 @@ function QuickCaptureModalBody({
             rows={kind === "note" ? 4 : 2}
           />
 
-          {(kind === "task" || kind === "project" || kind === "event" || kind === "study") && (
+          {(kind === "task" || kind === "project" || kind === "hackathon" || kind === "event" || kind === "study") && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <label className="text-[11px] font-medium text-muted-foreground">
-                  {kind === "project"
+                  {kind === "project" || kind === "hackathon"
                     ? "Start date"
                     : kind === "task"
                       ? "Due date"
@@ -299,7 +315,7 @@ function QuickCaptureModalBody({
                   onChange={(e) => setDate(e.target.value)}
                   className="h-8 w-36 text-xs"
                   aria-label={
-                    kind === "project"
+                    kind === "project" || kind === "hackathon"
                       ? "Start date"
                       : kind === "task"
                         ? "Due date"

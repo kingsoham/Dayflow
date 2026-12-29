@@ -31,6 +31,7 @@ describe("sync-helpers", () => {
       "goals",
       "habits",
       "habit_logs",
+      "hackathons",
     ];
 
     for (const key of collections) {

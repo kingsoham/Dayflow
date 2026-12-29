@@ -8,6 +8,9 @@ import type {
   FolderRecord,
   GoalRecord,
   GoalScope,
+  HackathonMode,
+  HackathonRecord,
+  HackathonStatus,
   HabitLogRecord,
   HabitRecord,
   InboxRecord,
@@ -89,6 +92,7 @@ export const EMPTY_LOCAL_DB: LocalDatabase = {
   goals: [],
   habits: [],
   habit_logs: [],
+  hackathons: [],
 };
 
 export function readDb(): LocalDatabase {
@@ -111,6 +115,7 @@ export function readDb(): LocalDatabase {
       goals: Array.isArray(p.goals) ? p.goals : [],
       habits: Array.isArray(p.habits) ? p.habits : [],
       habit_logs: Array.isArray(p.habit_logs) ? p.habit_logs : [],
+      hackathons: Array.isArray(p.hackathons) ? p.hackathons : [],
     };
   } catch {
     return { ...EMPTY_LOCAL_DB };
@@ -1138,6 +1143,95 @@ export function calculateHabitStreak(
 }
 
 // -----------------------------------------------------------------------------
+// Hackathons CRUD
+// -----------------------------------------------------------------------------
+export function createHackathon(input: {
+  name: string;
+  organizer?: string;
+  platform_url?: string;
+  mode?: HackathonMode;
+  location?: string;
+  status?: HackathonStatus;
+  registration_deadline?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  team_name?: string;
+  team_size?: number;
+  prize_pool?: string;
+  theme?: string;
+  idea?: string;
+  notes?: string;
+  project_id?: string | null;
+}): HackathonRecord {
+  const db = readDb();
+  const ts = nowIso();
+  const rawSize = Number(input.team_size ?? 1);
+  const teamSize = Number.isFinite(rawSize)
+    ? Math.min(20, Math.max(1, Math.round(rawSize)))
+    : 1;
+  const hackathon: HackathonRecord = {
+    id: createId(),
+    name: input.name.trim(),
+    organizer: input.organizer?.trim() ?? "",
+    platform_url: input.platform_url?.trim() ?? "",
+    mode: input.mode ?? "online",
+    location: input.location?.trim() ?? "",
+    status: input.status ?? "interested",
+    registration_deadline: input.registration_deadline ?? null,
+    start_date: input.start_date ?? null,
+    end_date: input.end_date ?? null,
+    team_name: input.team_name?.trim() ?? "",
+    team_size: teamSize,
+    prize_pool: input.prize_pool?.trim() ?? "",
+    theme: input.theme?.trim() ?? "",
+    idea: input.idea?.trim() ?? "",
+    notes: input.notes?.trim() ?? "",
+    project_id: input.project_id ?? null,
+    deleted_at: null,
+    created_at: ts,
+    updated_at: ts,
+  };
+  writeDb({ ...db, hackathons: [hackathon, ...db.hackathons] });
+  return hackathon;
+}
+
+export function updateHackathon(
+  id: string,
+  patch: Partial<Omit<HackathonRecord, "id" | "created_at">>
+): HackathonRecord | null {
+  const db = readDb();
+  const existing = db.hackathons.find((h) => h.id === id);
+  if (!existing) return null;
+  const nextSize =
+    patch.team_size !== undefined
+      ? Math.min(20, Math.max(1, Math.round(Number(patch.team_size) || 1)))
+      : existing.team_size;
+  const updated: HackathonRecord = {
+    ...existing,
+    ...patch,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    team_size: nextSize,
+    updated_at: nowIso(),
+  };
+  writeDb({
+    ...db,
+    hackathons: db.hackathons.map((h) => (h.id === id ? updated : h)),
+  });
+  return updated;
+}
+
+export function softDeleteHackathon(id: string): void {
+  const db = readDb();
+  const ts = nowIso();
+  writeDb({
+    ...db,
+    hackathons: db.hackathons.map((h) =>
+      h.id === id ? { ...h, deleted_at: ts, updated_at: ts } : h
+    ),
+  });
+}
+
+// -----------------------------------------------------------------------------
 // Trash Recovery & Permanent Delete
 // -----------------------------------------------------------------------------
 export type TrashEntityType =
@@ -1149,7 +1243,8 @@ export type TrashEntityType =
   | "subject"
   | "chapter"
   | "study_topic"
-  | "calendar_event";
+  | "calendar_event"
+  | "hackathon";
 
 export function restoreItem(type: TrashEntityType, id: string): void {
   const db = readDb();
@@ -1257,6 +1352,13 @@ export function restoreItem(type: TrashEntityType, id: string): void {
         e.id === id ? { ...e, deleted_at: null, updated_at: ts } : e
       ),
     });
+  } else if (type === "hackathon") {
+    writeDb({
+      ...db,
+      hackathons: db.hackathons.map((h) =>
+        h.id === id ? { ...h, deleted_at: null, updated_at: ts } : h
+      ),
+    });
   } else {
     writeDb({
       ...db,
@@ -1317,6 +1419,9 @@ export function permanentlyDeleteItem(type: TrashEntityType, id: string): void {
       calendar_events: db.calendar_events.map((e) =>
         e.project_id === id ? { ...e, project_id: null } : e
       ),
+      hackathons: db.hackathons.map((h) =>
+        h.project_id === id ? { ...h, project_id: null } : h
+      ),
     });
   } else if (type === "subject") {
     const chIds = new Set(
@@ -1346,6 +1451,11 @@ export function permanentlyDeleteItem(type: TrashEntityType, id: string): void {
     writeDb({
       ...db,
       calendar_events: db.calendar_events.filter((e) => e.id !== id),
+    });
+  } else if (type === "hackathon") {
+    writeDb({
+      ...db,
+      hackathons: db.hackathons.filter((h) => h.id !== id),
     });
   } else {
     writeDb({ ...db, notes: db.notes.filter((n) => n.id !== id) });

@@ -19,7 +19,8 @@ export function hasAnyWorkspaceData(db: LocalDatabase): boolean {
     db.calendar_events.length > 0 ||
     db.goals.length > 0 ||
     db.habits.length > 0 ||
-    db.habit_logs.length > 0
+    db.habit_logs.length > 0 ||
+    db.hackathons.length > 0
   );
 }
 

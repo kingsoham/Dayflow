@@ -457,3 +457,36 @@ export const habitLogs = pgTable(
     ),
   ]
 );
+
+export const hackathons = pgTable(
+  "hackathons",
+  {
+    id: text("id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    organizer: text("organizer").notNull().default(""),
+    platformUrl: text("platform_url").notNull().default(""),
+    mode: text("mode").notNull().default("online"),
+    location: text("location").notNull().default(""),
+    status: text("status").notNull().default("interested"),
+    registrationDeadline: text("registration_deadline"),
+    startDate: text("start_date"),
+    endDate: text("end_date"),
+    teamName: text("team_name").notNull().default(""),
+    teamSize: integer("team_size").notNull().default(1),
+    prizePool: text("prize_pool").notNull().default(""),
+    theme: text("theme").notNull().default(""),
+    idea: text("idea").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    projectId: text("project_id"),
+    deletedAt: text("deleted_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("hackathons_user_id_idx").on(table.userId),
+  ]
+);

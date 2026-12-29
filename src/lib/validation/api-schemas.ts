@@ -372,6 +372,40 @@ const habitLogSchema = z.object({
   completed: z.boolean().default(true),
 });
 
+const hackathonSchema = z.object({
+  id: idStr,
+  name: z.string().max(300),
+  organizer: z.string().max(200).default(""),
+  platform_url: urlOrEmpty,
+  mode: z.enum(["online", "in_person", "hybrid"]).default("online"),
+  location: z.string().max(200).default(""),
+  status: z
+    .enum([
+      "interested",
+      "registered",
+      "shortlisted",
+      "in_progress",
+      "submitted",
+      "won",
+      "completed",
+      "missed",
+    ])
+    .default("interested"),
+  registration_deadline: nullableDate,
+  start_date: nullableDate,
+  end_date: nullableDate,
+  team_name: z.string().max(150).default(""),
+  team_size: z.number().int().min(1).max(20).default(1),
+  prize_pool: z.string().max(100).default(""),
+  theme: z.string().max(150).default(""),
+  idea: z.string().max(10_000).default(""),
+  notes: z.string().max(50_000).default(""),
+  project_id: nullableId,
+  deleted_at: nullableDate,
+  created_at: z.string().max(64),
+  updated_at: z.string().max(64),
+});
+
 export const workspaceApiBodySchema = z
   .object({
     folders: z.array(folderSchema).max(2000).default([]),
@@ -387,5 +421,6 @@ export const workspaceApiBodySchema = z
     goals: z.array(goalSchema).max(1000).default([]),
     habits: z.array(habitSchema).max(500).default([]),
     habit_logs: z.array(habitLogSchema).max(50000).default([]),
+    hackathons: z.array(hackathonSchema).max(1000).default([]),
   })
   .strict();

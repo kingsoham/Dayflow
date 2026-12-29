@@ -11,6 +11,7 @@ import {
   X,
   CheckSquare,
   Rocket,
+  Trophy,
   StickyNote,
   BookOpen,
   Folder,
@@ -133,6 +134,25 @@ export function CommandPalette({
           icon: Rocket,
           run: () => {
             router.push(`/projects/${p.id}`);
+            onClose();
+          },
+        })),
+      ...db.hackathons
+        .filter(
+          (h) =>
+            !h.deleted_at &&
+            (h.name.toLowerCase().includes(q) ||
+              h.organizer.toLowerCase().includes(q) ||
+              h.theme.toLowerCase().includes(q))
+        )
+        .slice(0, 4)
+        .map((h) => ({
+          id: `hack-${h.id}`,
+          label: `Hackathon: ${h.name}`,
+          group: "Hackathons",
+          icon: Trophy,
+          run: () => {
+            router.push("/hackathons");
             onClose();
           },
         })),

@@ -5,6 +5,7 @@ import {
   calculateStudyProgress,
   convertInboxItem,
   createFolder,
+  createHackathon,
   createInboxItem,
   createNote,
   createProject,
@@ -13,8 +14,10 @@ import {
   permanentlyDeleteItem,
   readDb,
   restoreItem,
+  softDeleteHackathon,
   softDeleteTask,
   updateFolder,
+  updateHackathon,
   updateNote,
   updateTask,
   wouldCreateFolderCycle,
@@ -323,5 +326,37 @@ describe("local-store CRUD & concurrency", () => {
 
     permanentlyDeleteItem("task", task.id);
     expect(readDb().tasks).toHaveLength(0);
+  });
+
+  it("supports hackathon CRUD, soft delete, restore, permanent delete, and project FK cleanup", () => {
+    const project = createProject({ name: "Hack Build" });
+    const h = createHackathon({
+      name: "Smart India Hackathon",
+      organizer: "MoE",
+      mode: "hybrid",
+      team_size: 25,
+      project_id: project.id,
+      registration_deadline: "2027-01-15",
+      start_date: "2027-02-01",
+    });
+
+    expect(h.team_size).toBe(20); // clamped to 1..20
+    expect(h.status).toBe("interested");
+
+    const updated = updateHackathon(h.id, { status: "registered", team_name: "ByteForce" });
+    expect(updated?.status).toBe("registered");
+    expect(updated?.team_name).toBe("ByteForce");
+
+    softDeleteHackathon(h.id);
+    expect(readDb().hackathons[0].deleted_at).not.toBeNull();
+
+    restoreItem("hackathon", h.id);
+    expect(readDb().hackathons[0].deleted_at).toBeNull();
+
+    permanentlyDeleteItem("project", project.id);
+    expect(readDb().hackathons[0].project_id).toBeNull();
+
+    permanentlyDeleteItem("hackathon", h.id);
+    expect(readDb().hackathons).toHaveLength(0);
   });
 });

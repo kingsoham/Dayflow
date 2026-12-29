@@ -28,6 +28,17 @@ export type CalendarCategory =
   | "personal"
   | "milestone";
 
+export type HackathonMode = "online" | "in_person" | "hybrid";
+export type HackathonStatus =
+  | "interested"
+  | "registered"
+  | "shortlisted"
+  | "in_progress"
+  | "submitted"
+  | "won"
+  | "completed"
+  | "missed";
+
 export interface FolderRecord {
   id: string;
   parent_id: string | null;
@@ -262,6 +273,29 @@ export interface HabitLogRecord {
   completed: boolean;
 }
 
+export interface HackathonRecord {
+  id: string;
+  name: string;
+  organizer: string;
+  platform_url: string;
+  mode: HackathonMode;
+  location: string;
+  status: HackathonStatus;
+  registration_deadline: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  team_name: string;
+  team_size: number;
+  prize_pool: string;
+  theme: string;
+  idea: string;
+  notes: string;
+  project_id: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LocalDatabase {
   folders: FolderRecord[];
   tasks: TaskRecord[];
@@ -276,6 +310,7 @@ export interface LocalDatabase {
   goals: GoalRecord[];
   habits: HabitRecord[];
   habit_logs: HabitLogRecord[];
+  hackathons: HackathonRecord[];
 }
 
 export const NOTE_COLOR_CLASSES: Record<NoteColor, string> = {
@@ -341,3 +376,20 @@ export const CALENDAR_CATEGORY_META: Record<
   personal: { label: "Personal", dot: "bg-stone-500 dark:bg-stone-400" },
   milestone: { label: "Milestone", dot: "bg-foreground" },
 };
+
+export const HACKATHON_STATUSES: Array<{ id: HackathonStatus; label: string }> = [
+  { id: "interested", label: "Interested" },
+  { id: "registered", label: "Registered" },
+  { id: "shortlisted", label: "Shortlisted" },
+  { id: "in_progress", label: "In Progress" },
+  { id: "submitted", label: "Submitted" },
+  { id: "won", label: "Won" },
+  { id: "completed", label: "Completed" },
+  { id: "missed", label: "Missed" },
+];
+
+export const HACKATHON_MODES: Array<{ id: HackathonMode; label: string }> = [
+  { id: "online", label: "Online" },
+  { id: "in_person", label: "In-Person" },
+  { id: "hybrid", label: "Hybrid" },
+];

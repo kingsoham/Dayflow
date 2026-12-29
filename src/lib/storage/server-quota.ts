@@ -36,6 +36,7 @@ export async function getUserStoredBytes(
       "goals",
       "habits",
       "habit_logs",
+      "hackathons",
     ];
     for (const tbl of workspaceTables) {
       parts.push(

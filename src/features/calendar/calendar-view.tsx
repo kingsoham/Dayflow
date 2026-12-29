@@ -44,7 +44,15 @@ type ViewMode = "month" | "week" | "day" | "agenda";
 
 interface UnifiedCalendarItem {
   id: string;
-  source: "event" | "task" | "project" | "exam" | "revision" | "holiday" | "google";
+  source:
+    | "event"
+    | "task"
+    | "project"
+    | "hackathon"
+    | "exam"
+    | "revision"
+    | "holiday"
+    | "google";
   title: string;
   description?: string;
   date: string;
@@ -277,6 +285,34 @@ export function CalendarView() {
           category: "deadline",
           href: `/projects/${p.id}`,
           sourceLabel: "Project deadline",
+        });
+      }
+    }
+
+    for (const h of db.hackathons) {
+      if (h.deleted_at) continue;
+      if (h.registration_deadline && h.status === "interested") {
+        out.push({
+          id: `hack-reg-${h.id}`,
+          source: "hackathon",
+          title: `${h.name} (reg deadline)`,
+          description: h.idea || h.organizer || undefined,
+          date: h.registration_deadline,
+          category: "deadline",
+          href: "/hackathons",
+          sourceLabel: "Hackathon registration",
+        });
+      }
+      if (h.start_date) {
+        out.push({
+          id: `hack-start-${h.id}`,
+          source: "hackathon",
+          title: `${h.name}${h.end_date && h.end_date !== h.start_date ? " starts" : ""}`,
+          description: h.idea || h.organizer || undefined,
+          date: h.start_date,
+          category: "milestone",
+          href: "/hackathons",
+          sourceLabel: "Hackathon",
         });
       }
     }
